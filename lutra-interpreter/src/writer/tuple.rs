@@ -68,10 +68,9 @@ impl<'t> TupleWriter<'t> {
         }
 
         // construct data
-        let mut data = Data::new(self.buf);
-        for body in self.fields_bodies {
-            data = data.combine(body.buf);
-        }
-        data
+        Data::concat(
+            std::iter::once(Data::new(self.buf))
+                .chain(self.fields_bodies.into_iter().map(|b| b.buf)),
+        )
     }
 }

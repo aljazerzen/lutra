@@ -72,10 +72,8 @@ impl<'t> ArrayWriter<'t> {
         }
 
         // construct data
-        let mut data = Data::new(self.buf);
-        for body in self.item_bodies {
-            data = data.combine(body.buf);
-        }
-        data
+        Data::concat(
+            std::iter::once(Data::new(self.buf)).chain(self.item_bodies.into_iter().map(|b| b.buf)),
+        )
     }
 }
