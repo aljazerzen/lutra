@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::{BitAnd, Shr};
 use std::rc::Rc;
 
@@ -15,6 +15,13 @@ pub struct Interpreter {
     bindings: HashMap<br::Sid, Addr>,
     scopes: HashMap<br::Sid, Vec<Addr>>,
 
+    /// Shared copies of function nodes and their free variables, keyed by
+    /// address of the node in the program.
+    /// Used to avoid deep-cloning function bodies each time they are evaluated.
+    /// Keys are used only for identity; the cache keeps the values alive, so
+    /// addresses of nested functions within cached bodies stay stable.
+    functions: HashMap<*const br::Function, FunctionInfo>,
+
     #[allow(dead_code)]
     pub(crate) file_system: Option<std::path::PathBuf>,
     #[allow(dead_code)]
@@ -24,9 +31,42 @@ pub struct Interpreter {
 #[derive(Clone)]
 pub enum Cell {
     Data(Data),
-    Function(Box<br::Function>),
+    Function(Rc<Closure>),
     FunctionNative(Box<(NativeFunction, Rc<[u8]>)>),
     Vacant,
+}
+
+/// A function value, together with values of variables it references from
+/// enclosing functions and bindings.
+///
+/// Captured values are copied at closure creation, so closures stay valid after
+/// the enclosing function call or binding has finished evaluating.
+pub struct Closure {
+    func: Rc<br::Function>,
+
+    /// Captured function scopes: namespace and the scope's cells
+    /// (up to the highest referenced position).
+    scopes: Vec<(br::Sid, Vec<Cell>)>,
+
+    /// Captured bindings.
+    bindings: Vec<(br::Sid, Cell)>,
+}
+
+#[derive(Clone)]
+struct FunctionInfo {
+    func: Rc<br::Function>,
+    free: Rc<FreeVariables>,
+
+    /// Pre-built closure for functions without free variables.
+    closed: Option<Rc<Closure>>,
+}
+
+/// Symbols that a function references, but are defined outside of it.
+#[derive(Default)]
+struct FreeVariables {
+    /// Function scope namespaces and the number of cells to capture.
+    scopes: Vec<(br::Sid, usize)>,
+    bindings: Vec<br::Sid>,
 }
 
 pub type NativeFunction =
@@ -58,6 +98,7 @@ pub fn evaluate(
         memory: Vec::<Cell>::new(),
         bindings: HashMap::new(),
         scopes: HashMap::new(),
+        functions: HashMap::new(),
 
         file_system,
         defs: program.defs.clone(),
@@ -115,12 +156,17 @@ impl Interpreter {
     fn drop(&mut self, sid_start: usize, sid_end: usize) {
         // deallocate scope symbols
         if sid_end == self.memory.len() {
-            self.memory.drain(sid_start..);
+            self.memory.truncate(sid_start);
         } else {
             for index in sid_start..sid_end {
                 let symbol = self.memory.get_mut(index).unwrap();
                 *symbol = Cell::Vacant;
             }
+        }
+
+        // reclaim cells that were vacated earlier but were not at the end
+        while matches!(self.memory.last(), Some(Cell::Vacant)) {
+            self.memory.pop();
         }
     }
 
@@ -144,21 +190,68 @@ impl Interpreter {
         })
     }
 
-    fn allocate_binding(&mut self, binding_id: br::Sid, symbol: Cell) -> Addr {
+    /// Allocates a binding and returns its address and the address of the
+    /// binding it shadows (when the same binding is re-entered).
+    fn allocate_binding(&mut self, binding_id: br::Sid, symbol: Cell) -> (Addr, Option<Addr>) {
         assert_eq!(binding_id.0.shr(30), 0x1_u32);
 
         let addr = self.allocate(symbol);
-        self.bindings.insert(binding_id, addr);
+        let shadowed = self.bindings.insert(binding_id, addr);
 
-        addr
+        (addr, shadowed)
     }
 
-    fn drop_binding(&mut self, binding_id: br::Sid) {
+    fn drop_binding(&mut self, binding_id: br::Sid, addr: Addr, shadowed: Option<Addr>) {
         assert_eq!(binding_id.0.shr(30), 0x1_u32);
 
-        // TODO
-        // let addr = self.bindings.remove(&binding_id).unwrap();
-        // self.drop(addr, addr + 1);
+        match shadowed {
+            Some(prev) => self.bindings.insert(binding_id, prev),
+            None => self.bindings.remove(&binding_id),
+        };
+        self.drop(addr, addr + 1);
+    }
+
+    fn function_cell(&mut self, func: &br::Function) -> Result<Cell, EvalError> {
+        let key = func as *const br::Function;
+        let info = self.functions.entry(key).or_insert_with(|| {
+            let free = Rc::new(FreeVariables::of(func));
+            let func = Rc::new(func.clone());
+            let closed = if free.scopes.is_empty() && free.bindings.is_empty() {
+                Some(Rc::new(Closure {
+                    func: func.clone(),
+                    scopes: Vec::new(),
+                    bindings: Vec::new(),
+                }))
+            } else {
+                None
+            };
+            FunctionInfo { func, free, closed }
+        });
+        if let Some(closed) = &info.closed {
+            return Ok(Cell::Function(closed.clone()));
+        }
+        let FunctionInfo { func, free, .. } = info.clone();
+
+        // capture free variables
+        let mut scopes = Vec::with_capacity(free.scopes.len());
+        for (scope_id, len) in &free.scopes {
+            let start = *(self.scopes.get(scope_id))
+                .and_then(|s| s.last())
+                .ok_or(EvalError::BadProgram)?;
+            let cells = self.memory.get(start..start + len);
+            scopes.push((*scope_id, cells.ok_or(EvalError::BadProgram)?.to_vec()));
+        }
+        let mut bindings = Vec::with_capacity(free.bindings.len());
+        for binding_id in &free.bindings {
+            let cell = self.get_cell(*binding_id)?.clone();
+            bindings.push((*binding_id, cell));
+        }
+
+        Ok(Cell::Function(Rc::new(Closure {
+            func,
+            scopes,
+            bindings,
+        })))
     }
 
     fn allocate_scope(&mut self, scope_id: br::Sid, cells: Vec<Cell>) -> Addr {
@@ -290,15 +383,15 @@ impl Interpreter {
                 }
                 self.evaluate_func_call(&function, arg_cells)?
             }
-            br::ExprKind::Function(func) => Cell::Function(func.clone()),
+            br::ExprKind::Function(func) => self.function_cell(func)?,
             br::ExprKind::Binding(binding) => {
                 let br::Binding { symbol, expr, main } = binding.as_ref();
 
                 let expr = self.evaluate_expr(expr)?;
-                self.allocate_binding(*symbol, expr);
+                let (addr, shadowed) = self.allocate_binding(*symbol, expr);
 
                 let main = self.evaluate_expr(main)?;
-                self.drop_binding(*symbol);
+                self.drop_binding(*symbol, addr, shadowed);
                 main
             }
             br::ExprKind::Switch(branches) => {
@@ -328,13 +421,35 @@ impl Interpreter {
         args: Vec<Cell>,
     ) -> Result<Cell, EvalError> {
         match function {
-            Cell::Function(func) => {
+            Cell::Function(closure) => {
+                let Closure {
+                    func,
+                    scopes,
+                    bindings,
+                } = closure.as_ref();
+
+                // restore captured variables
+                for (scope_id, cells) in scopes {
+                    self.allocate_scope(*scope_id, cells.clone());
+                }
+                let mut captured = Vec::with_capacity(bindings.len());
+                for (binding_id, cell) in bindings {
+                    let (addr, shadowed) = self.allocate_binding(*binding_id, cell.clone());
+                    captured.push((*binding_id, addr, shadowed));
+                }
+
                 let scope_size = args.len();
                 self.allocate_scope(func.symbol_ns, args);
 
                 let res = self.evaluate_expr(&func.body)?;
 
                 self.drop_scope(func.symbol_ns, scope_size);
+                for (binding_id, addr, shadowed) in captured.into_iter().rev() {
+                    self.drop_binding(binding_id, addr, shadowed);
+                }
+                for (scope_id, cells) in scopes.iter().rev() {
+                    self.drop_scope(*scope_id, cells.len());
+                }
                 Ok(res)
             }
             Cell::FunctionNative(func) => func.0(self, &func.1, args),
@@ -360,6 +475,88 @@ impl Cell {
             Cell::Function(..) => Err(self),
             Cell::FunctionNative(..) => Err(self),
             Cell::Vacant => Err(self),
+        }
+    }
+}
+
+impl FreeVariables {
+    fn of(func: &br::Function) -> Self {
+        let mut c = FreeVariableCollector::default();
+        c.defined_scopes.insert(func.symbol_ns);
+        c.visit(&func.body);
+
+        let scopes = (c.used_scopes.into_iter())
+            .filter(|(scope_id, _)| !c.defined_scopes.contains(scope_id))
+            .collect();
+        let bindings = (c.used_bindings.into_iter())
+            .filter(|binding_id| !c.defined_bindings.contains(binding_id))
+            .collect();
+        FreeVariables { scopes, bindings }
+    }
+}
+
+/// Collects symbols defined and used within an expression.
+/// Relies on scope and binding ids being unique within a program.
+#[derive(Default)]
+struct FreeVariableCollector {
+    defined_scopes: HashSet<br::Sid>,
+    defined_bindings: HashSet<br::Sid>,
+
+    /// Scope namespaces and number of cells (highest used position + 1).
+    used_scopes: HashMap<br::Sid, usize>,
+    used_bindings: HashSet<br::Sid>,
+}
+
+impl FreeVariableCollector {
+    fn visit(&mut self, expr: &br::Expr) {
+        match &expr.kind {
+            br::ExprKind::Pointer(sid) => match sid.kind() {
+                br::SidKind::External => {}
+                br::SidKind::Var => {
+                    self.used_bindings.insert(*sid);
+                }
+                br::SidKind::FunctionScope => {
+                    let scope_id = br::Sid(sid.0.bitand(0xffffff00_u32));
+                    let len = sid.0.bitand(0x000000ff_u32) as usize + 1;
+                    let entry = self.used_scopes.entry(scope_id).or_default();
+                    *entry = usize::max(*entry, len);
+                }
+            },
+            br::ExprKind::Literal(_) => {}
+            br::ExprKind::Call(call) => {
+                self.visit(&call.function);
+                for arg in &call.args {
+                    self.visit(arg);
+                }
+            }
+            br::ExprKind::Function(func) => {
+                self.defined_scopes.insert(func.symbol_ns);
+                self.visit(&func.body);
+            }
+            br::ExprKind::Tuple(tuple) => {
+                for field in &tuple.fields {
+                    self.visit(&field.expr);
+                }
+            }
+            br::ExprKind::Array(array) => {
+                for item in &array.items {
+                    self.visit(item);
+                }
+            }
+            br::ExprKind::EnumVariant(variant) => self.visit(&variant.inner),
+            br::ExprKind::Offset(offset) => self.visit(&offset.base),
+            br::ExprKind::Deref(deref) => self.visit(&deref.ptr),
+            br::ExprKind::Binding(binding) => {
+                self.defined_bindings.insert(binding.symbol);
+                self.visit(&binding.expr);
+                self.visit(&binding.main);
+            }
+            br::ExprKind::Switch(branches) => {
+                for branch in branches {
+                    self.visit(&branch.condition);
+                    self.visit(&branch.value);
+                }
+            }
         }
     }
 }
