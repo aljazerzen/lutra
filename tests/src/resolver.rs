@@ -2699,3 +2699,39 @@ fn types_56_std_eq_composites() {
         }
     "#), @"{Bool, Bool, Bool}");
 }
+
+#[test]
+fn types_57_call_untyped_param() {
+    // calling a func param without a type annotation
+    insta::assert_snapshot!(_test_ty(r#"
+        func main() -> (
+          let twice = func (f, x) -> f(f(x));
+          let a = 1: Int64;
+          twice(x -> x + a, 3)
+        )
+    "#), @"Int64");
+
+    // labelled args
+    insta::assert_snapshot!(_test_ty(r#"
+        func main() -> (
+          let call = func (f) -> f(x = 2: Int16);
+          call(func (x: Int16) -> {x, x})
+        )
+    "#), @"{x: Int16, x: Int16}");
+
+    // callee is not a func
+    insta::assert_snapshot!(_test_err(r#"
+        func main() -> (
+          let apply = func (f, x) -> f(x);
+          apply(5: Int64, 3: Int64)
+        )
+    "#), @"
+    [E0006] Error:
+       ╭─[ <unknown>:3:29 ]
+       │
+     3 │           let apply = func (f, x) -> f(x);
+       │                             ┬
+       │                             ╰── expected type `Int64`, but found type `func (_): _`
+    ───╯
+    ");
+}

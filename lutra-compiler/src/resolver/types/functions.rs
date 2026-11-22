@@ -6,7 +6,7 @@ use crate::utils::fold::{self, PrFold};
 use crate::{Result, Span, utils};
 
 use super::TypeResolver;
-use super::scope::{Scope, ScopeKind};
+use super::scope::{Scope, ScopeKind, TyRef};
 
 impl TypeResolver<'_> {
     #[tracing::instrument(name = "func", skip_all, fields(f = func.params.iter().map(|p| &p.name).join(",")))]
@@ -185,8 +185,10 @@ impl TypeResolver<'_> {
         let tspan = tracing::span!(tracing::Level::TRACE, "call", f = metadata.as_debug_name());
         let _enter = tspan.enter();
 
-        let fn_ty = func.ty.as_ref().unwrap();
-        let fn_ty = fn_ty.kind.as_func().unwrap().clone();
+        let fn_ty = func.ty.as_deref().unwrap();
+        let fn_ty = self
+            .resolve_callee_ty(fn_ty, &args, span)
+            .with_span_fallback(func.span)?;
 
         let args = self.resolve_call_args(args, &fn_ty.params, metadata, span);
         Ok(Expr {
@@ -197,6 +199,60 @@ impl TypeResolver<'_> {
                 args,
             }))
         })
+    }
+
+    /// Resolves the type of a call subject into a function type.
+    ///
+    /// When the subject type is not yet known (a type variable, i.e. an unannotated
+    /// func param), we synthesize a function type from the call site
+    /// (with fresh type vars for each arg and for the return type) and constrain
+    /// the type variable to be that function type.
+    fn resolve_callee_ty(
+        &mut self,
+        fn_ty: &pr::Ty,
+        args: &[CallArg],
+        span: Option<Span>,
+    ) -> Result<pr::TyFunc> {
+        match self.get_ty_mat(fn_ty)? {
+            TyRef::Ty(ty) => match &ty.kind {
+                pr::TyKind::Func(ty_func) => Ok(ty_func.clone()),
+                _ => Err(Diagnostic::new_custom(format!(
+                    "expected a function, found `{}`",
+                    crate::printer::print_ty(ty)
+                ))),
+            },
+            TyRef::Param(_) => Err(Diagnostic::new_custom(format!(
+                "expected a function, found type parameter `{}`",
+                crate::printer::print_ty(fn_ty)
+            ))),
+            TyRef::Var(_, var_id) => {
+                let span_or_ty = span.or(fn_ty.span).unwrap();
+                let params =
+                    args.iter()
+                        .map(|arg| pr::TyFuncParam {
+                            constant: false,
+                            label: arg.label.clone(),
+                            ty: Some(self.introduce_ty_var(
+                                pr::TyDomain::Open,
+                                arg.span.unwrap_or(span_or_ty),
+                            )),
+                            default: None,
+                            span: arg.span,
+                        })
+                        .collect();
+                let body = self.introduce_ty_var(pr::TyDomain::Open, span_or_ty);
+                let ty_func = pr::TyFunc {
+                    params,
+                    body: Some(Box::new(body)),
+                    ty_params: vec![],
+                };
+
+                let mut ty = pr::Ty::new(pr::TyKind::Func(ty_func.clone()));
+                ty.span = span;
+                self.get_ty_var_scope().infer_type_var(var_id, ty);
+                Ok(ty_func)
+            }
+        }
     }
 
     pub fn resolve_call_args(
