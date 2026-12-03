@@ -138,7 +138,9 @@ impl<'t> ValueVisitor<'t> for Printer<'t> {
     }
 
     fn visit_decimal(&mut self, cent: i64) -> Result<Self::Res, crate::Error> {
-        Ok(format!("{}.{:02}", cent / 100, (cent % 100).abs()))
+        let sign = if cent < 0 { "-" } else { "" };
+        let abs = cent.unsigned_abs();
+        Ok(format!("{sign}{}.{:02}", abs / 100, abs % 100))
     }
 
     fn visit_tuple(
@@ -152,7 +154,7 @@ impl<'t> ValueVisitor<'t> for Printer<'t> {
             r += &self.new_line();
 
             if let Some(name) = &ty.name {
-                r += name;
+                r += &crate::ident::display(name);
                 r += " = ";
             }
 
@@ -195,7 +197,7 @@ impl<'t> ValueVisitor<'t> for Printer<'t> {
     ) -> Result<Self::Res, crate::Error> {
         let variant = ty_variants.get(tag).ok_or(crate::Error::InvalidData)?;
 
-        let mut r = variant.name.to_string();
+        let mut r = format!(".{}", crate::ident::display(&variant.name));
 
         let is_unit = variant.ty.kind.as_tuple().is_some_and(|x| x.is_empty());
         if !is_unit {

@@ -143,24 +143,24 @@ fn enum_01() {
     let (output_ty, ty_defs) =
         lutra_compiler::_test_compile_ty("enum {Done, Pending: Int16, Cancelled: Text}");
 
-    insta::assert_snapshot!(_test_enum_writer(0, Data::new(vec![]), &output_ty, &ty_defs), @r#"
-    Done
+    insta::assert_snapshot!(_test_enum_writer(0, Data::new(vec![]), &output_ty, &ty_defs), @"
+    .Done
     Length: 5 (0x5) bytes
     0000:   00 00 00 00  00                                      .....
-    "#);
+    ");
 
     // int
     let inner = Data::new(vec![42, 0]);
-    insta::assert_snapshot!(_test_enum_writer(1, inner, &output_ty, &ty_defs), @r"
-    Pending(42)
+    insta::assert_snapshot!(_test_enum_writer(1, inner, &output_ty, &ty_defs), @"
+    .Pending(42)
     Length: 7 (0x7) bytes
     0000:   01 04 00 00  00 2a 00                                .....*.
     ");
 
     // int (followed by the body of text)
     let inner = Data::new(vec![1, 1, 65, 66, 65, 66]);
-    insta::assert_snapshot!(_test_enum_writer(1, inner, &output_ty, &ty_defs), @r"
-    Pending(257)
+    insta::assert_snapshot!(_test_enum_writer(1, inner, &output_ty, &ty_defs), @"
+    .Pending(257)
     Length: 11 (0xb) bytes
     0000:   01 04 00 00  00 01 01 41  42 41 42                   .......ABAB
     ");
@@ -168,7 +168,7 @@ fn enum_01() {
     // text
     let inner = Data::new(vec![8, 0, 0, 0, 4, 0, 0, 0, 65, 66, 65, 66]);
     insta::assert_snapshot!(_test_enum_writer(2, inner, &output_ty, &ty_defs), @r#"
-    Cancelled("ABAB")
+    .Cancelled("ABAB")
     Length: 17 (0x11) bytes
     0000:   02 04 00 00  00 08 00 00  00 04 00 00  00 41 42 41   .............ABA
     0010:   42                                                   B
@@ -179,7 +179,7 @@ fn enum_01() {
         0x10, 0, 0, 0, 4, 0, 0, 0, 42, 0, 0, 0, 0, 0, 0, 0, 65, 66, 65, 66,
     ]);
     insta::assert_snapshot!(_test_enum_writer(2, inner, &output_ty, &ty_defs), @r#"
-    Cancelled("ABAB")
+    .Cancelled("ABAB")
     Length: 25 (0x19) bytes
     0000:   02 04 00 00  00 10 00 00  00 04 00 00  00 2a 00 00   .............*..
     0010:   00 00 00 00  00 41 42 41  42                         .....ABAB
@@ -214,11 +214,11 @@ fn enum_02() {
 
     insta::assert_snapshot!(_test_array_writer(items, &output_ty, &ty_defs), @r#"
     [
-      Done,
-      Pending(42),
-      Pending(257),
-      Cancelled("ABAB"),
-      Cancelled("ABA"),
+      .Done,
+      .Pending(42),
+      .Pending(257),
+      .Cancelled("ABAB"),
+      .Cancelled("ABA"),
     ]
     Length: 76 (0x4c) bytes
     0000:   08 00 00 00  05 00 00 00  00 00 00 00  00 01 13 00   ................
@@ -238,22 +238,22 @@ fn enum_03() {
 
     // done
     let inner = Data::new(vec![]);
-    insta::assert_snapshot!(_test_enum_writer(0, inner, &output_ty, &ty_defs), @r#"
-    Done
+    insta::assert_snapshot!(_test_enum_writer(0, inner, &output_ty, &ty_defs), @"
+    .Done
     Length: 3 (0x3) bytes
     0000:   00 00 00                                             ...
-    "#);
+    ");
 
     let inner = Data::new(vec![1, 2]);
-    insta::assert_snapshot!(_test_enum_writer(1, inner, &output_ty, &ty_defs), @r"
-    Pending(513)
+    insta::assert_snapshot!(_test_enum_writer(1, inner, &output_ty, &ty_defs), @"
+    .Pending(513)
     Length: 3 (0x3) bytes
     0000:   01 01 02                                             ...
     ");
 
     let inner = Data::new(vec![1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    insta::assert_snapshot!(_test_enum_writer(2, inner, &output_ty, &ty_defs), @r"
-    Cancelled(true)
+    insta::assert_snapshot!(_test_enum_writer(2, inner, &output_ty, &ty_defs), @"
+    .Cancelled(true)
     Length: 3 (0x3) bytes
     0000:   02 01 02                                             ...
     ");

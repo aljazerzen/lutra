@@ -456,7 +456,7 @@ fn option_none() {
     SELECT
       NULL::INT4 AS value
     ---
-    none
+    .none
     ");
 }
 
@@ -469,7 +469,7 @@ fn option_some() {
     SELECT
       42::INT4 AS value
     ---
-    some(42)
+    .some(42)
     ");
 }
 
@@ -482,7 +482,7 @@ fn option_some_text() {
     SELECT
       'hello'::text AS value
     ---
-    some("hello")
+    .some("hello")
     "#);
 }
 
@@ -517,10 +517,10 @@ fn option_array() {
       r0.index
     ---
     [
-      none,
-      some(1),
-      some(2),
-      none,
+      .none,
+      .some(1),
+      .some(2),
+      .none,
     ]
     ");
 }
@@ -538,7 +538,7 @@ fn tuple_with_option() {
     ---
     {
       name = "Alice",
-      age = some(30),
+      age = .some(30),
     }
     "#);
 }
@@ -556,7 +556,7 @@ fn tuple_with_option_none() {
     ---
     {
       name = "Bob",
-      age = none,
+      age = .none,
     }
     "#);
 }
@@ -589,7 +589,7 @@ fn enum_with_payloads() {
         WHEN 2 THEN union_value(done := NULL::TEXT)
       END AS value
     ---
-    in_progress(42)
+    .in_progress(42)
     ");
 }
 
@@ -639,9 +639,9 @@ fn enum_array_with_payloads() {
       r0.index
     ---
     [
-      pending,
-      in_progress(50),
-      done("finished"),
+      .pending,
+      .in_progress(50),
+      .done("finished"),
     ]
     "#);
 }
@@ -673,7 +673,7 @@ fn tuple_with_enum() {
     ---
     {
       id = 1,
-      status = in_progress(42),
+      status = .in_progress(42),
     }
     ");
 }
@@ -1498,12 +1498,12 @@ fn sql_from_option_column() {
       {
         id = 1,
         name = "Alice",
-        age = some(30),
+        age = .some(30),
       },
       {
         id = 2,
         name = "Bob",
-        age = none,
+        age = .none,
       },
     ]
     "#);
@@ -1949,8 +1949,8 @@ fn serialize_nested_array() {
       r5.index
     ---
     [
-      some(2),
-      some(5),
+      .some(2),
+      .some(5),
     ]
     ");
 }
@@ -2344,7 +2344,7 @@ fn serialize_index_nested_array() {
           ) AS r2
       ) AS value
     ---
-    some([
+    .some([
       "hello",
     ])
     "#);
@@ -2457,8 +2457,8 @@ fn serialize_option_in_array() {
     ---
     {
       data = [
-        none,
-        some(5),
+        .none,
+        .some(5),
       ],
     }
     ");
@@ -2506,9 +2506,9 @@ fn serialize_tuple_with_option_array() {
     {
       name = "test",
       values = [
-        some(1),
-        none,
-        some(3),
+        .some(1),
+        .none,
+        .some(3),
       ],
     }
     "#);

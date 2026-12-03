@@ -104,7 +104,7 @@ func main() -> {
 # >
 {
   true,
-  some(4),
+  .some(4),
   false,
 }
 
@@ -116,9 +116,9 @@ func main() -> {
 }
 # >
 {
-  less,
-  equal,
-  greater,
+  .less,
+  .equal,
+  .greater,
 }
 
 # === cmp_array_00
@@ -129,9 +129,9 @@ func main() -> {
 }
 # >
 {
-  less,
-  equal,
-  greater,
+  .less,
+  .equal,
+  .greater,
 }
 
 # === cmp_enum_00
@@ -147,9 +147,9 @@ func main() -> {
 }
 # >
 {
-  less,
-  equal,
-  greater,
+  .less,
+  .equal,
+  .greater,
 }
 
 # === cmp_nested_00
@@ -160,9 +160,9 @@ func main() -> {
 }
 # >
 {
-  less,
-  equal,
-  greater,
+  .less,
+  .equal,
+  .greater,
 }
 
 # === complex_00
@@ -245,7 +245,7 @@ type Status: enum {
 }
 func main(): Status -> default()
 # >
-open(0)
+.open(0)
 
 # === default_10
 func main(): [Bool] -> lag([default(), default()], 1)
@@ -316,8 +316,8 @@ type Status: enum {
 func main(): [Status] -> lag([default(), default()], 1)
 # >
 [
-  open(0),
-  open(0),
+  .open(0),
+  .open(0),
 ]
 
 # === empty_array_00
@@ -341,42 +341,42 @@ func main() -> ident([])
 type Status: enum {done, pending: Int64, cancelled: Text}
 const main: Status = .done
 # >
-done
+.done
 
 # === enum_construction_01
 
 type Status: enum {done, pending: Int64, cancelled: Text}
 const main: Status = .pending(513)
 # >
-pending(513)
+.pending(513)
 
 # === enum_construction_02
 
 type Status: enum {done, pending: Int64, cancelled: Text}
 const main: Status = .cancelled("I don't like it")
 # >
-cancelled("I don't like it")
+.cancelled("I don't like it")
 
 # === enum_construction_03
 
 type Color: enum {red, green: Bool, blue: Bool}
 const main: Color = .red
 # >
-red
+.red
 
 # === enum_construction_04
 
 type Color: enum {red, green: Int16, blue: Bool}
 const main: Color = .green(12312)
 # >
-green(12312)
+.green(12312)
 
 # === enum_construction_05
 
 type Color: enum {red, green: Bool, blue: Bool}
 const main: Color = .blue(false)
 # >
-blue(false)
+.blue(false)
 
 # === enum_construction_06
 type Item: {
@@ -390,7 +390,7 @@ const main: Item = {
 # >
 {
   id = 4,
-  color = green(true),
+  color = .green(true),
 }
 
 # === enum_construction_08
@@ -407,9 +407,9 @@ func main(): [Animal] -> [
 ]
 # >
 [
-  cat("Whiskers"),
-  dog(collie("Belie")),
-  dog(generic),
+  .cat("Whiskers"),
+  .dog(.collie("Belie")),
+  .dog(.generic),
 ]
 
 # === enum_construction_09
@@ -421,8 +421,8 @@ type Status: enum {
 func main(): [Status] -> [.open(0), .open(0)]
 # >
 [
-  open(0),
-  open(0),
+  .open(0),
+  .open(0),
 ]
 
 # === enum_construction_10
@@ -433,8 +433,8 @@ func main(): [enum {none, some: Text}] -> [
 ]
 # >
 [
-  none,
-  some("Whiskers"),
+  .none,
+  .some("Whiskers"),
 ]
 
 # === enum_construction_11
@@ -451,9 +451,9 @@ func main() -> [
 ]
 # >
 [
-  cat("Whiskers"),
-  dog(some("Belie")),
-  dog(none),
+  .cat("Whiskers"),
+  .dog(.some("Belie")),
+  .dog(.none),
 ]
 
 
@@ -805,8 +805,8 @@ const my_rel: [{Int64, Int64}] = [{5,3},{65,1},{3, 2}]
 func main() -> aggregate(my_rel, func (x: {[Int64], [Int64]}) -> {min(x.0), min(x.1)})
 # >
 {
-  some(3),
-  some(1),
+  .some(3),
+  .some(1),
 }
 
 # === std_aggregate_01
@@ -818,8 +818,8 @@ func main() -> (
 )
 # >
 {
-  some(false),
-  some("!"),
+  .some(false),
+  .some("!"),
 }
 
 # === std_all_00
@@ -1226,12 +1226,12 @@ func main() -> filter(
 # === std_find_00
 func main() -> find([5,3,65,11,2]: [Int64], x -> x > 10)
 # >
-some(65)
+.some(65)
 
 # === std_find_01
 func main() -> find([5,3,65,3,2]: [Int64], x -> x < 0)
 # >
-none
+.none
 
 
 # === std_flat_map_00
@@ -1636,9 +1636,9 @@ const b: Int32 = 30
 func main() -> {cmp(a, b), cmp(a, a), cmp(b, a)}
 # >
 {
-  less,
-  equal,
-  greater,
+  .less,
+  .equal,
+  .greater,
 }
 
 # === std_eq_00
@@ -1935,27 +1935,27 @@ func main() -> {"aa" >= "aa", "aa" >= "ab", "ab" >= "aa", "ab" >= "ab"}
 # === std_index_00
 func main() -> index([5,3,65,3,2]: [Int64], 3)
 # >
-some(3)
+.some(3)
 
 # === std_index_01
 func main() -> index([5,3,65,3,2]: [Int64], 10)
 # >
-none
+.none
 
 # === std_index_02
 func main() -> index([5.3,3.2,65.4,3.1,2.0], 3): enum { none, some: Float64 }
 # >
-some(3.1)
+.some(3.1)
 
 # === std_index_04
 func main() -> index([false, false, false, true, false], 3)
 # >
-some(true)
+.some(true)
 
 # === std_index_06
 func main() -> index(["hello", "world", "!"], 2)
 # >
-some("!")
+.some("!")
 
 # === array_lookup_00
 # Basic indexing returns the item at the given position.
@@ -2281,72 +2281,72 @@ func main() -> map_columnar(
 # === std_max_00
 func main() -> max([5,3,65,3,2,56,67]: [Uint64])
 # >
-some(67)
+.some(67)
 
 # === std_max_01
 func main() -> max([]: [Uint32])
 # >
-none
+.none
 
 # === std_max_02
 func main() -> max(["b", "d", "c"])
 # >
-some("d")
+.some("d")
 
 # === std_max_03
 func main() -> max([false, true, true, false])
 # >
-some(true)
+.some(true)
 
 # === std_max_04
 func main() -> max([]: [Bool])
 # >
-none
+.none
 
 # === std_max_05
 func main() -> max([false, false])
 # >
-some(false)
+.some(false)
 
 # === std_max_06
 func main() -> max([true, true])
 # >
-some(true)
+.some(true)
 
 # === std_min_00
 func main() -> min([5,3,65,3,2,56,67]: [Uint64])
 # >
-some(2)
+.some(2)
 
 # === std_min_01
 func main() -> min([]: [Uint32])
 # >
-none
+.none
 
 # === std_min_02
 func main() -> min(["b", "d", "c"])
 # >
-some("b")
+.some("b")
 
 # === std_min_03
 func main() -> min([false, true, true, false])
 # >
-some(false)
+.some(false)
 
 # === std_min_04
 func main() -> min([]: [Bool])
 # >
-none
+.none
 
 # === std_min_05
 func main() -> min([false, false])
 # >
-some(false)
+.some(false)
 
 # === std_min_06
 func main() -> min([true, true])
 # >
-some(true)
+.some(true)
 
 # === std_mod_00
 func main() -> (10 % 6): Int64
@@ -2941,8 +2941,8 @@ const main: [Tree] = [
 ]
 # >
 [
-  leaf(10),
-  leaf(12),
+  .leaf(10),
+  .leaf(12),
 ]
 
 # === recursive_type_01
@@ -2962,14 +2962,14 @@ const main: Tree = .node({
   }): Tree,
 })
 # >
-node({
-  left = leaf(10),
-  right = node({
-    left = node({
-      left = leaf(12),
-      right = leaf(18),
+.node({
+  left = .leaf(10),
+  right = .node({
+    left = .node({
+      left = .leaf(12),
+      right = .leaf(18),
     }),
-    right = leaf(20),
+    right = .leaf(20),
   }),
 })
 
@@ -2992,17 +2992,17 @@ const main: Tree = .node([
   .leaf(21),
 ])
 # >
-node([
-  leaf(10),
-  node([
-    node([
-      leaf(12),
-      leaf(15),
-      leaf(18),
+.node([
+  .leaf(10),
+  .node([
+    .node([
+      .leaf(12),
+      .leaf(15),
+      .leaf(18),
     ]),
-    leaf(20),
+    .leaf(20),
   ]),
-  leaf(21),
+  .leaf(21),
 ])
 
 # === date_00
@@ -3360,7 +3360,7 @@ func main() -> .none: enum {none, some: Text} | option::or_default()
 # === std_option_map_00
 func main() -> .some("world") | option::map(x -> f"Hello {x}!")
 # >
-some("Hello world!")
+.some("Hello world!")
 
 # === std_option_flat_map_00
 func main() -> (
@@ -3368,7 +3368,7 @@ func main() -> (
   | option::flat_map(x -> .none: enum {none, some: Int32})
 )
 # >
-none
+.none
 
 # === std_option_zip_00
 func main() -> [
@@ -3379,13 +3379,13 @@ func main() -> [
 ] | map(x -> option::zip(x.0, x.1))
 # >
 [
-  some({
+  .some({
     "hello",
     "world",
   }),
-  none,
-  none,
-  none,
+  .none,
+  .none,
+  .none,
 ]
 
 # === custom_type_00
