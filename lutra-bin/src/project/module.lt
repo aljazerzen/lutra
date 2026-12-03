@@ -6,6 +6,7 @@ module rr {
     sql_postgres: SqlProgram,
     sql_duck_db: SqlProgram,
     bytecode_lt: project::br::Program,
+    call: CallProgram,
   }
 
   ## Types of a program's input and output
@@ -18,6 +19,15 @@ module rr {
 
     # Definitions that are referenced from input and output types.
     defs: [project::ir::TyDef],
+  }
+
+  ## A reference to a single external function, executable by RPC runners.
+  ##
+  ## Function arguments are passed as program input. When the function has
+  ## multiple parameters, they are packed into a tuple.
+  type CallProgram: {
+    # Fully-qualified path of the external function.
+    id: Text,
   }
 
   ## SQL program, executable with lutra-runner-postgres

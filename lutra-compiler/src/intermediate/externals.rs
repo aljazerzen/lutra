@@ -14,16 +14,6 @@ pub fn validate_externals(
         errors: Vec::new(),
     };
 
-    // allow core std modules by default
-    ext.allowed.insert("std::convert");
-    ext.allowed.insert("std::ops");
-    ext.allowed.insert("std::array");
-    ext.allowed.insert("std::option");
-    ext.allowed.insert("std::math");
-    ext.allowed.insert("std::text");
-    ext.allowed.insert("std::date");
-    ext.allowed.insert("std::timestamp");
-
     let program = fold::IrFold::fold_program(&mut ext, program).unwrap();
     if !ext.errors.is_empty() {
         return Err(error::Error::UnsupportedExternal {

@@ -122,7 +122,7 @@ Common options:
 
 - `--project <file.lt>`
 - `--program <Lutra expression>`
-- `--repr <sql-pg|sql-duckdb|bytecode-lt>`
+- `--repr <sql-pg|sql-duckdb|bytecode-lt|call>`
 - `--output <file.rr.ld>`
 
 Example:

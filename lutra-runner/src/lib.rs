@@ -2,6 +2,8 @@
 
 pub mod binary;
 
+mod call;
+
 #[cfg(feature = "channel")]
 pub mod channel;
 
@@ -10,6 +12,8 @@ mod sync;
 
 #[cfg(feature = "async")]
 mod r#async;
+
+pub use call::{CallFunction, CallRunner};
 
 #[cfg(feature = "sync")]
 pub use sync::SyncRunner;
@@ -200,6 +204,15 @@ impl proto::Error {
     pub fn with_code(mut self, code: &str) -> Self {
         self.code = Some(::lutra_bin::string::String::from(code));
         self
+    }
+
+    /// Error for when a runner does not support the program repr it was given.
+    pub fn unsupported_program_repr() -> proto::Error {
+        use lutra_bin::string::ToString;
+        proto::Error {
+            display: "unsupported program repr".to_string(),
+            code: Some(crate::error_codes::PREPARE_ERROR.to_string()),
+        }
     }
 
     pub fn program_not_found(program_id: u32) -> proto::Error {

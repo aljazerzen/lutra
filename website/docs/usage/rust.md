@@ -119,6 +119,12 @@ Choose a `ProgramRepr` that matches the runner you want to use.
 | `BytecodeLt` | `lutra-interpreter` | In-process execution, no database |
 | `SqlDuckdb` | `lutra-runner-duckdb` | DuckDB |
 | `SqlPg` | `lutra-runner-postgres` | PostgreSQL |
+| `Call` | `lutra-runner` (`CallRunner`) | RPC calls to a single external function |
+
+The `Call` representation compiles only a reference to an external function,
+such as `my_project::get_user`. The function arguments are passed as program
+input. Servers that implement external functions natively can accept these
+programs without interpreting Lutra code.
 
 ## Switch to DuckDB
 

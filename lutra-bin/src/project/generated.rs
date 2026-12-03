@@ -9,6 +9,7 @@ pub mod rr {
         SqlPostgres(crate::boxed::Box<SqlProgram>),
         SqlDuckDb(crate::boxed::Box<SqlProgram>),
         BytecodeLt(super::br::Program),
+        Call(CallProgram),
     }
 
     #[derive(Debug, Clone)]
@@ -17,6 +18,12 @@ pub mod rr {
         pub input: super::ir::Ty,
         pub output: super::ir::Ty,
         pub defs: crate::vec::Vec<super::ir::TyDef>,
+    }
+
+    #[derive(Debug, Clone)]
+    #[allow(non_camel_case_types)]
+    pub struct CallProgram {
+        pub id: crate::string::String,
     }
 
     #[derive(Debug, Clone)]
@@ -59,6 +66,12 @@ pub mod rr {
                         let r = ProgramHeadPtr::BytecodeLt(head_ptr);
                         r
                     }
+                    Self::Call(inner) => {
+                        w.put_slice(&[3]);
+                        let head_ptr = crate::ReversePointer::new(w);
+                        let r = ProgramHeadPtr::Call(head_ptr);
+                        r
+                    }
                 }
             }
             fn encode_body(&self, head: ProgramHeadPtr, w: &mut crate::bytes::BytesMut) {
@@ -87,6 +100,14 @@ pub mod rr {
                         let inner_head_ptr = inner.encode_head(w);
                         inner.encode_body(inner_head_ptr, w);
                     }
+                    Self::Call(inner) => {
+                        let ProgramHeadPtr::Call(offset_ptr) = head else {
+                            unreachable!()
+                        };
+                        offset_ptr.write_cur_len(w);
+                        let inner_head_ptr = inner.encode_head(w);
+                        inner.encode_body(inner_head_ptr, w);
+                    }
                 }
             }
         }
@@ -96,6 +117,7 @@ pub mod rr {
             SqlPostgres(crate::ReversePointer),
             SqlDuckDb(crate::ReversePointer),
             BytecodeLt(crate::ReversePointer),
+            Call(crate::ReversePointer),
         }
 
         impl crate::Decode for Program {
@@ -119,6 +141,11 @@ pub mod rr {
                         let offset = u32::from_le_bytes(buf.read_const::<4>());
                         let inner = super::super::br::Program::decode(buf.skip(offset as usize))?;
                         Program::BytecodeLt(inner)
+                    }
+                    3 => {
+                        let offset = u32::from_le_bytes(buf.read_const::<4>());
+                        let inner = super::CallProgram::decode(buf.skip(offset as usize))?;
+                        Program::Call(inner)
                     }
                     _ => return Err(crate::Error::InvalidData),
                 })
@@ -162,6 +189,30 @@ pub mod rr {
                     output,
                     defs,
                 })
+            }
+        }
+
+        #[allow(clippy::all, unused_variables)]
+        impl crate::Encode for CallProgram {
+            type HeadPtr = CallProgramHeadPtr;
+            const HEAD_BITS: u32 = 64;
+            fn encode_head(&self, buf: &mut crate::bytes::BytesMut) -> Self::HeadPtr {
+                let id = self.id.encode_head(buf);
+                CallProgramHeadPtr { id }
+            }
+            fn encode_body(&self, head: Self::HeadPtr, buf: &mut crate::bytes::BytesMut) {
+                self.id.encode_body(head.id, buf);
+            }
+        }
+        #[allow(non_camel_case_types)]
+        pub struct CallProgramHeadPtr {
+            id: <crate::string::String as crate::Encode>::HeadPtr,
+        }
+
+        impl crate::Decode for CallProgram {
+            fn decode(buf: &[u8]) -> crate::Result<Self> {
+                let id = crate::string::String::decode(buf.skip(0))?;
+                Ok(CallProgram { id })
             }
         }
 

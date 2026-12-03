@@ -113,3 +113,101 @@ fn transitive_requirement() {
         "expected std::sql error, got: {err}"
     );
 }
+
+#[test]
+fn core_std_requires_declaration() {
+    let source = r#"
+        func main(x: Int64): Int64 -> x + 1
+    "#;
+    let source_tree = lc::SourceTree::single("".into(), source.to_string());
+    let project = lc::check(source_tree, Default::default()).unwrap();
+
+    // runner that does not declare std::ops
+    let params = lc::CompileParams::from_externals("main", &["repr:bytecode-lt"]).unwrap();
+    let err = lc::compile(&project, &params).unwrap_err().to_string();
+    assert!(
+        err.contains("std::ops::add"),
+        "expected std::ops error, got: {err}"
+    );
+
+    // runner that declares std::ops
+    let params =
+        lc::CompileParams::from_externals("main", &["repr:bytecode-lt", "std::ops"]).unwrap();
+    lc::compile(&project, &params).unwrap();
+}
+
+#[track_caller]
+fn _compile_call(source: &str, program: &str, externals: &[&str]) -> Result<String, String> {
+    crate::init_logger();
+
+    let source_tree = lc::SourceTree::single("".into(), source.to_string());
+    let project = lc::check(source_tree, Default::default()).map_err(|e| format!("{e}"))?;
+
+    let mut runner_externals = vec!["repr:call"];
+    runner_externals.extend(externals);
+    let params = lc::CompileParams::from_externals(program, &runner_externals)?;
+
+    let (program, _ty) = lc::compile(&project, &params).map_err(|e| format!("{e}"))?;
+    Ok(program.into_call().unwrap().id)
+}
+
+#[test]
+fn call_ref_to_external() {
+    let source = r#"
+        module rpc {
+          external func add(a: Int64, b: Int64): Int64
+          external func version(): Text
+        }
+    "#;
+    let id = _compile_call(source, "rpc::add", &["rpc"]).unwrap();
+    assert_eq!(id, "rpc::add");
+
+    let id = _compile_call(source, "rpc::version", &["rpc::version"]).unwrap();
+    assert_eq!(id, "rpc::version");
+}
+
+#[test]
+fn call_external_not_provided() {
+    let source = r#"
+        module rpc {
+          external func add(a: Int64, b: Int64): Int64
+        }
+    "#;
+    let err = _compile_call(source, "rpc::add", &["rpc::sub"]).unwrap_err();
+    assert!(err.contains("rpc::add"), "got: {err}");
+}
+
+#[test]
+fn call_rejects_non_ref() {
+    let source = r#"
+        module rpc {
+          external func add(a: Int64, b: Int64): Int64
+        }
+        func add_one(x: Int64) -> rpc::add(x, 1)
+    "#;
+    let expected = "supports only a reference to an external function";
+
+    // a call to an external
+    let err = _compile_call(source, "rpc::add(1, 2)", &["rpc"]).unwrap_err();
+    assert!(err.contains(expected), "got: {err}");
+
+    // a non-external function wrapping an external
+    let err = _compile_call(source, "add_one", &["rpc"]).unwrap_err();
+    assert!(err.contains(expected), "got: {err}");
+
+    // a constant
+    let err = _compile_call(source, "false", &["rpc"]).unwrap_err();
+    assert!(err.contains(expected), "got: {err}");
+}
+
+#[test]
+fn call_std_requires_declaration() {
+    let source = "";
+
+    // std is not implicitly provided by call runners
+    let err = _compile_call(source, "std::text::length", &[]).unwrap_err();
+    assert!(err.contains("std::text::length"), "got: {err}");
+
+    let id = _compile_call(source, "std::text::length", &["std::text"]).unwrap();
+    assert_eq!(id, "std::text::length");
+}

@@ -55,10 +55,9 @@ impl Runner {
 
 impl lutra_runner::RunSync for Runner {
     fn prepare_sync(&mut self, program: rr::Program) -> Result<u32, proto::Error> {
-        // Accept both SqlDuckDB (preferred) and SqlPg (backward compatibility)
         let program = program
             .into_sql_duck_db()
-            .map_err(|_| Error::UnsupportedProgramRepr)?;
+            .map_err(|_| proto::Error::unsupported_program_repr())?;
 
         // Don't prepare a statement, because we cannot cache it for later anyway.
         // That's because statement borrows connection, which means we cannot use it for other queries.
@@ -109,13 +108,25 @@ impl lutra_runner::RunSync for Runner {
     }
 
     fn get_externals_sync(&mut self) -> Result<Vec<String>, proto::Error> {
-        Ok(vec![
-            "repr:sql-duckdb".into(),
-            "std::sql".into(),
-            "std::fs".into(),
-        ])
+        let mut externals = vec!["repr:sql-duckdb".to_string()];
+        externals.extend(STD_MODULES.iter().map(|m| m.to_string()));
+        Ok(externals)
     }
 }
+
+/// Modules of the standard library that this runner implements.
+const STD_MODULES: &[&str] = &[
+    "std::convert",
+    "std::ops",
+    "std::array",
+    "std::option",
+    "std::math",
+    "std::text",
+    "std::date",
+    "std::timestamp",
+    "std::sql",
+    "std::fs",
+];
 
 #[derive(Error, Debug)]
 pub enum Error {

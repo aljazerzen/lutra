@@ -32,7 +32,7 @@ pub struct InterpreterRunner<'a> {
     file_system: Option<std::path::PathBuf>,
 
     next_program_id: u32,
-    programs: std::collections::HashMap<u32, lutra_bin::rr::Program>,
+    programs: std::collections::HashMap<u32, lutra_bin::br::Program>,
 }
 
 impl<'a> InterpreterRunner<'a> {
@@ -64,6 +64,10 @@ impl<'a> Default for InterpreterRunner<'a> {
 
 impl<'a> lutra_runner::RunSync for InterpreterRunner<'a> {
     fn prepare_sync(&mut self, program: lutra_bin::rr::Program) -> Result<u32, proto::Error> {
+        let program = program
+            .into_bytecode_lt()
+            .map_err(|_| proto::Error::unsupported_program_repr())?;
+
         let program_id = self.next_program_id;
         self.next_program_id += 1;
         self.programs.insert(program_id, program);
@@ -77,7 +81,6 @@ impl<'a> lutra_runner::RunSync for InterpreterRunner<'a> {
     ) -> Result<std::vec::Vec<u8>, proto::Error> {
         let program = (self.programs.get(&program_id))
             .ok_or_else(|| proto::Error::program_not_found(program_id))?;
-        let program = program.as_bytecode_lt().unwrap();
 
         evaluate(
             program,
@@ -106,6 +109,8 @@ impl<'a> lutra_runner::RunSync for InterpreterRunner<'a> {
     }
 
     fn get_externals_sync(&mut self) -> Result<std::vec::Vec<String>, proto::Error> {
-        Ok(vec!["repr:bytecode-lt".into(), "std::fs".into()])
+        let mut externals = vec!["repr:bytecode-lt".to_string()];
+        externals.extend(self.modules.iter().map(|(name, _)| name.to_string()));
+        Ok(externals)
     }
 }

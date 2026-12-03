@@ -29,6 +29,9 @@ pub enum Error {
 
     #[error("{message}")]
     UnsupportedExternal { message: String },
+
+    #[error("{message}")]
+    UnsupportedProgram { message: String },
 }
 
 impl Error {

@@ -35,7 +35,25 @@ pub enum ProgramRepr {
     SqlPg,
     SqlDuckdb,
     BytecodeLt,
+    /// A reference to a single external function, intended for RPC runners.
+    Call,
 }
+
+/// Modules of the standard library that contain externals which are
+/// implemented by all general-purpose runners (interpreter, DuckDB, PostgreSQL).
+///
+/// Runners must declare these in `get_externals()` for programs to be allowed
+/// to use them.
+pub const STD_CORE_MODULES: &[&str] = &[
+    "std::convert",
+    "std::ops",
+    "std::array",
+    "std::option",
+    "std::math",
+    "std::text",
+    "std::date",
+    "std::timestamp",
+];
 
 /// The representation kind of a compiled Lutra program.
 #[derive(Clone)]
@@ -102,6 +120,7 @@ pub fn compile(
         ProgramRepr::BytecodeLt => {
             rr::Program::BytecodeLt(bytecoding::compile_program(program_ir.clone()))
         }
+        ProgramRepr::Call => rr::Program::Call(compile_call(&program_ir)?),
     };
 
     // construct the program ty
@@ -113,6 +132,21 @@ pub fn compile(
     };
 
     Ok((program, ty))
+}
+
+/// Compiles a program that is a reference to a single external function.
+fn compile_call(program: &ir::Program) -> Result<rr::CallProgram, error::Error> {
+    match &program.main.kind {
+        ir::ExprKind::Pointer(ir::Pointer::External(ptr)) => {
+            Ok(rr::CallProgram { id: ptr.id.clone() })
+        }
+        _ => Err(error::Error::UnsupportedProgram {
+            message: format!(
+                "program repr `{}` supports only a reference to an external function",
+                ProgramRepr::Call
+            ),
+        }),
+    }
 }
 
 pub fn project_to_types(project: &Project) -> ir::Module {
@@ -179,17 +213,28 @@ impl std::fmt::Display for ProgramRepr {
             Self::SqlPg => write!(f, "sql-pg"),
             Self::SqlDuckdb => write!(f, "sql-duckdb"),
             Self::BytecodeLt => write!(f, "bytecode-lt"),
+            Self::Call => write!(f, "call"),
         }
     }
 }
 
 impl ProgramRepr {
+    /// Externals that are assumed to be provided by a typical runner of this repr.
+    ///
+    /// Used when compiling without a runner (see [CompileParams::new]).
     fn get_implicit_externals(&self) -> Vec<std::borrow::Cow<'static, str>> {
+        let mut externals: Vec<std::borrow::Cow<'static, str>> = match self {
+            ProgramRepr::SqlPg | ProgramRepr::SqlDuckdb | ProgramRepr::BytecodeLt => {
+                STD_CORE_MODULES.iter().map(|m| (*m).into()).collect()
+            }
+            ProgramRepr::Call => vec![],
+        };
         match self {
-            ProgramRepr::SqlPg => vec!["std::sql".into()],
-            ProgramRepr::SqlDuckdb => vec!["std::sql".into(), "std::fs".into()],
-            ProgramRepr::BytecodeLt => vec![],
+            ProgramRepr::SqlPg => externals.push("std::sql".into()),
+            ProgramRepr::SqlDuckdb => externals.extend(["std::sql".into(), "std::fs".into()]),
+            ProgramRepr::BytecodeLt | ProgramRepr::Call => {}
         }
+        externals
     }
 
     /// The tag string used in `get_externals()` to identify this repr.
@@ -198,6 +243,7 @@ impl ProgramRepr {
             ProgramRepr::SqlPg => "repr:sql-pg",
             ProgramRepr::SqlDuckdb => "repr:sql-duckdb",
             ProgramRepr::BytecodeLt => "repr:bytecode-lt",
+            ProgramRepr::Call => "repr:call",
         }
     }
 
@@ -210,6 +256,7 @@ impl ProgramRepr {
                 "repr:sql-pg" | "repr:sql-postgres" => return Some(ProgramRepr::SqlPg),
                 "repr:sql-duckdb" => return Some(ProgramRepr::SqlDuckdb),
                 "repr:bytecode-lt" => return Some(ProgramRepr::BytecodeLt),
+                "repr:call" => return Some(ProgramRepr::Call),
                 _ => {}
             }
         }

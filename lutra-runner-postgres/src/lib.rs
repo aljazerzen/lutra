@@ -25,6 +25,20 @@ use postgres as pg;
 #[cfg(not(feature = "postgres"))]
 use tokio_postgres as pg;
 
+/// Modules of the standard library that this runner implements.
+#[cfg(feature = "tokio-postgres")]
+const STD_MODULES: &[&str] = &[
+    "std::convert",
+    "std::ops",
+    "std::array",
+    "std::option",
+    "std::math",
+    "std::text",
+    "std::date",
+    "std::timestamp",
+    "std::sql",
+];
+
 #[derive(Error, Debug)]
 pub enum Error {
     #[error("bad result: {}", .0)]
@@ -116,7 +130,9 @@ where
         let program_id = self
             .next_program_id
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let program = *program.into_sql_postgres().unwrap();
+        let program = *program
+            .into_sql_postgres()
+            .map_err(|_| proto::Error::unsupported_program_repr())?;
 
         let stmt = self
             .client
@@ -168,7 +184,9 @@ where
     }
 
     async fn get_externals(&self) -> Result<std::vec::Vec<std::string::String>, proto::Error> {
-        Ok(vec!["repr:sql-pg".into(), "std::sql".into()])
+        let mut externals = vec!["repr:sql-pg".to_string()];
+        externals.extend(STD_MODULES.iter().map(|m| m.to_string()));
+        Ok(externals)
     }
 }
 
