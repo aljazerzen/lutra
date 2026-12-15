@@ -139,6 +139,29 @@ impl ModuleDef {
         paths
     }
 
+    /// Computes the id of an external function, as seen by the runner.
+    ///
+    /// The id is the path of the definition, relative to the nearest
+    /// ancestor module annotated with `@std::external_root`.
+    /// Without such a module, it is the fully qualified path.
+    pub fn get_external_id(&self, fq: &Path) -> String {
+        let mut root_len = 0;
+        let mut curr_mod = self;
+        for (index, step) in fq.parent().unwrap_or_default().iter().enumerate() {
+            let Some(def) = curr_mod.defs.get(step) else {
+                break;
+            };
+            let Some(sub_module) = def.kind.as_module() else {
+                break;
+            };
+            if def.get_anno(Anno::as_std_external_root).is_some() {
+                root_len = index + 1;
+            }
+            curr_mod = sub_module;
+        }
+        fq.as_steps()[root_len..].join("::")
+    }
+
     pub fn get_doc_at<'a>(&'a self, fq: &Path) -> Option<&'a str> {
         self.get_anno_at(fq, Anno::as_std_doc)
     }
@@ -297,6 +320,12 @@ impl Anno {
     /// Matches as `@std::schema` annotation.
     pub fn as_std_schema(&self) -> Option<()> {
         let _ = self.as_named(&["std", "schema"])?;
+        Some(())
+    }
+
+    /// Matches as `@std::external_root` annotation.
+    pub fn as_std_external_root(&self) -> Option<()> {
+        let _ = self.as_named(&["std", "external_root"])?;
         Some(())
     }
 

@@ -120,12 +120,7 @@ impl<'a> Lowerer<'a> {
 
         if let pr::DefKind::External(ext_ty) = &def.kind {
             // External function: return a pointer to the external symbol
-            let external_symbol_id = path.iter().join("::");
-            let inject_type = def.get_anno(pr::Anno::as_std_inject_type).is_some();
-            let kind = ir::ExprKind::Pointer(ir::Pointer::External(ir::ExternalPtr {
-                id: external_symbol_id,
-                inject_type,
-            }));
+            let kind = self.lower_external_ptr(path, def);
             let ty = self.lower_ty(ext_ty);
             return Ok(ir::Expr { kind, ty });
         }
@@ -462,14 +457,14 @@ impl<'a> Lowerer<'a> {
             return None;
         }
 
-        let external_symbol_id = path.iter().join("::");
+        Some(self.lower_external_ptr(path, def))
+    }
+
+    /// Constructs a pointer to an external definition.
+    fn lower_external_ptr(&self, path: &pr::Path, def: &pr::Def) -> ir::ExprKind {
+        let id = self.root_module.get_external_id(path);
         let inject_type = def.get_anno(pr::Anno::as_std_inject_type).is_some();
-        Some(ir::ExprKind::Pointer(ir::Pointer::External(
-            ir::ExternalPtr {
-                id: external_symbol_id,
-                inject_type,
-            },
-        )))
+        ir::ExprKind::Pointer(ir::Pointer::External(ir::ExternalPtr { id, inject_type }))
     }
 
     fn lower_literal(&mut self, lit: &pr::Literal, ty: &pr::Ty) -> Result<ir::Literal> {

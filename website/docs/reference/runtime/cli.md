@@ -188,6 +188,23 @@ Pull runner interface into a project.
 This command asks the selected runner for its exposed interface and updates the
 project schema module when possible.
 
+The schema module is the module annotated with `@std::schema`. The command
+also marks it with `@std::external_root`, so external functions inside are
+identified relative to the schema module. For example, the runner sees
+`linear::issues_list` instead of `cap::linear::issues_list`, regardless of
+the name or location of the schema module.
+
+```lt
+@std::schema
+module cap {
+  @!std::external_root
+
+  module linear {
+    external func issues_list(): [Issue]
+  }
+}
+```
+
 See [Runner selection](#runner).
 
 Common options:

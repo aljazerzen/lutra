@@ -54,6 +54,28 @@ anno rust_derive(const macros: [Text])
 
 Annotates a type with traits to `#[Derive]` when translating to Rust.
 
+## `anno` inject_type
+
+```lutra
+anno inject_type()
+```
+
+Annotates an external function to receive its monomorphized function type,
+injected into the runtime call so the native implementation can inspect
+field names, enum variant labels, and optional-field presence.
+
+## `anno` external_root
+
+```lutra
+anno external_root()
+```
+
+Annotates a module as the root of external function ids.
+
+External functions within this module are identified by their path
+relative to this module, instead of their full path in the project.
+When modules are nested, the nearest annotated ancestor applies.
+
 ## `type` Bool
 
 ```lutra

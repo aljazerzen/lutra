@@ -211,3 +211,81 @@ fn call_std_requires_declaration() {
     let id = _compile_call(source, "std::text::length", &["std::text"]).unwrap();
     assert_eq!(id, "std::text::length");
 }
+
+#[test]
+fn call_external_root() {
+    let source = r#"
+        @std::external_root
+        module cap {
+          module linear {
+            external func issues_list(): [Int64]
+          }
+        }
+    "#;
+    let id = _compile_call(source, "cap::linear::issues_list", &["linear"]).unwrap();
+    assert_eq!(id, "linear::issues_list");
+
+    // the full path is not provided
+    let err = _compile_call(source, "cap::linear::issues_list", &["cap"]).unwrap_err();
+    assert!(err.contains("linear::issues_list"), "got: {err}");
+}
+
+#[test]
+fn call_external_root_self_annotation() {
+    let source = r#"
+        module deeply {
+          module nested {
+            module linear {
+              @!std::external_root
+
+              external func issues_list(): [Int64]
+            }
+          }
+        }
+    "#;
+    let id = _compile_call(
+        source,
+        "deeply::nested::linear::issues_list",
+        &["issues_list"],
+    );
+    assert_eq!(id.unwrap(), "issues_list");
+}
+
+#[test]
+fn call_external_root_nearest_ancestor() {
+    let source = r#"
+        @std::external_root
+        module outer {
+          external func a(): Int64
+
+          @std::external_root
+          module inner {
+            module m {
+              external func b(): Int64
+            }
+          }
+        }
+    "#;
+    let id = _compile_call(source, "outer::a", &["a"]).unwrap();
+    assert_eq!(id, "a");
+
+    let id = _compile_call(source, "outer::inner::m::b", &["m"]).unwrap();
+    assert_eq!(id, "m::b");
+}
+
+#[test]
+fn external_root_in_function_body() {
+    let source = r#"
+        @std::external_root
+        module cap {
+          module linear {
+            external func count(): Int64
+          }
+        }
+        func main(): Int64 -> cap::linear::count()
+    "#;
+    let err = _compile_with(source, Repr::BytecodeLt, vec!["std", "cap"]).unwrap_err();
+    assert!(err.contains("`linear::count`"), "got: {err}");
+
+    _compile_with(source, Repr::BytecodeLt, vec!["std", "linear"]).unwrap();
+}
