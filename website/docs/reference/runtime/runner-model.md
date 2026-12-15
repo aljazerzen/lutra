@@ -104,6 +104,13 @@ the request stream; the server finishes the response stream after processing
 the requests. EOF without EOS is a truncated stream, not a successful shutdown.
 A connection cannot carry concatenated LTDS sessions.
 
+### Process runners
+
+A runner can be an executable that serves one session over its stdin and
+stdout. The CLI spawns it with an `exec:` runner URL. To implement one in Rust,
+pass any `Run` implementation to `lutra_runner::binary::tokio::serve_stdio`.
+Stdout carries the protocol, so the process must write logs to stderr.
+
 ### Async clients
 
 The Tokio client serializes complete request/response exchanges under one

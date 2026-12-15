@@ -1,3 +1,5 @@
+mod exec;
+
 use std::{path, str::FromStr};
 
 use lutra_bin::{rr, string, vec};
@@ -8,48 +10,91 @@ pub(crate) struct RunnerParams {
     /// Runner URL.
     ///
     /// Supported schemes include duckdb:PATH, postgres://DSN, interpreter:PATH
-    /// or lt:PATH, tcp://HOST:PORT.
+    /// or lt:PATH, tcp://HOST:PORT, exec:COMMAND [ARGS...].
     #[arg(long, short)]
     runner: Option<String>,
 }
 
 impl RunnerParams {
-    pub(crate) fn into_spec(self, default: Option<&str>) -> anyhow::Result<Spec> {
-        let url = self
-            .runner
-            .or_else(|| default.map(|x| x.to_string()))
-            .ok_or(anyhow::anyhow!("Missing --runner or @!runner"))?;
-        let (scheme, rest) = split_scheme(url);
-
-        if let Some(path) = (scheme == "interpreter" || scheme == "lt").then_some(rest.as_str()) {
-            let file_system = (!path.is_empty())
-                .then(|| path::PathBuf::from_str(path))
-                .transpose()?;
-            return Ok(Spec::Interpreter { file_system });
-        } else if ["postgres", "pg", "postgresql"].contains(&scheme.as_str()) {
-            return Ok(Spec::Postgres {
-                url: format!("postgresql:{}", rest),
-            });
-        } else if scheme == "duckdb" {
-            let path_s = rest;
-            let path = path::PathBuf::from_str(&path_s)?;
-            let (db, file_system) = if path_s.is_empty() {
-                (":memory:".to_string(), None)
-            } else if path.is_dir() {
-                (":memory:".to_string(), Some(path))
-            } else {
-                let fs_dir = path.parent().map(|p| p.to_path_buf());
-                (path.to_string_lossy().into_owned(), fs_dir)
-            };
-            return Ok(Spec::Duckdb { db, file_system });
-        } else if scheme == "tcp" {
-            let addr = rest
-                .strip_prefix("//")
-                .ok_or_else(|| anyhow::anyhow!("Invalid tcp: URL"))?
-                .to_string();
-            return Ok(Spec::Tcp { addr });
+    /// Resolves the runner from `--runner`, falling back to the `@!runner`
+    /// annotation of the project.
+    pub(crate) fn into_spec(
+        self,
+        project: Option<&lutra_compiler::Project>,
+    ) -> anyhow::Result<Spec> {
+        if let Some(url) = self.runner {
+            return parse_url(url, None);
         }
-        Err(anyhow::anyhow!("Unknown runner scheme: {scheme}"))
+        let project = project.ok_or(anyhow::anyhow!("Missing --runner"))?;
+        let url = project
+            .get_runner()
+            .ok_or(anyhow::anyhow!("Missing --runner or @!runner"))?;
+        parse_url(url.to_string(), Some(project.source.get_project_dir()))
+    }
+}
+
+/// Parses a runner URL.
+///
+/// `project_dir` is used to resolve relative paths of URLs declared in a project.
+fn parse_url(url: String, project_dir: Option<&path::Path>) -> anyhow::Result<Spec> {
+    let (scheme, rest) = split_scheme(url);
+
+    if let Some(path) = (scheme == "interpreter" || scheme == "lt").then_some(rest.as_str()) {
+        let file_system = (!path.is_empty())
+            .then(|| path::PathBuf::from_str(path))
+            .transpose()?
+            .map(|p| match project_dir {
+                Some(dir) => dir.join(p),
+                None => p,
+            });
+        return Ok(Spec::Interpreter { file_system });
+    } else if ["postgres", "pg", "postgresql"].contains(&scheme.as_str()) {
+        return Ok(Spec::Postgres {
+            url: format!("postgresql:{}", rest),
+        });
+    } else if scheme == "duckdb" {
+        let path_s = rest;
+        let mut path = path::PathBuf::from_str(&path_s)?;
+        if let Some(dir) = project_dir.filter(|_| !path_s.is_empty()) {
+            path = dir.join(path);
+        }
+        let (db, file_system) = if path_s.is_empty() {
+            (":memory:".to_string(), None)
+        } else if path.is_dir() {
+            (":memory:".to_string(), Some(path))
+        } else {
+            let fs_dir = path.parent().map(|p| p.to_path_buf());
+            (path.to_string_lossy().into_owned(), fs_dir)
+        };
+        return Ok(Spec::Duckdb { db, file_system });
+    } else if scheme == "tcp" {
+        let addr = rest
+            .strip_prefix("//")
+            .ok_or_else(|| anyhow::anyhow!("Invalid tcp: URL"))?
+            .to_string();
+        return Ok(Spec::Tcp { addr });
+    } else if scheme == "exec" {
+        let mut argv = shlex::split(&rest)
+            .ok_or_else(|| anyhow::anyhow!("Invalid exec: URL: unbalanced quotes"))?;
+        let program = argv
+            .first_mut()
+            .ok_or_else(|| anyhow::anyhow!("Invalid exec: URL: missing command"))?;
+        if let Some(dir) = project_dir {
+            *program = resolve_program(program, dir);
+        }
+        return Ok(Spec::Exec { argv });
+    }
+    Err(anyhow::anyhow!("Unknown runner scheme: {scheme}"))
+}
+
+/// Resolves relative program paths (`./bin/runner`) against `dir`.
+/// Bare program names (`runner`) are left to be looked up in `PATH`.
+fn resolve_program(program: &str, dir: &path::Path) -> String {
+    let path = path::Path::new(program);
+    if path.is_relative() && path.components().count() > 1 {
+        dir.join(path).to_string_lossy().into_owned()
+    } else {
+        program.to_string()
     }
 }
 
@@ -78,6 +123,9 @@ pub(crate) enum Spec {
     Tcp {
         addr: String,
     },
+    Exec {
+        argv: Vec<String>,
+    },
 }
 
 impl Spec {
@@ -87,6 +135,7 @@ impl Spec {
             Self::Postgres { .. } => "runner-postgres",
             Self::Duckdb { .. } => "runner-duckdb",
             Self::Tcp { .. } => "runner-tcp",
+            Self::Exec { .. } => "runner-exec",
         }
     }
 }
@@ -96,6 +145,7 @@ pub(crate) enum AnyRunner {
     Postgres(lutra_runner_postgres::RunnerAsync),
     Duckdb(lutra_runner::AsyncRunner<lutra_runner_duckdb::Runner>),
     Tcp(lutra_runner::binary::tokio::Client<tokio::net::TcpStream>),
+    Exec(Box<exec::ExecClient>),
 }
 
 impl AnyRunner {
@@ -131,6 +181,7 @@ impl AnyRunner {
                     tcp_stream,
                 )))
             }
+            Spec::Exec { argv } => Ok(AnyRunner::Exec(Box::new(exec::ExecClient::spawn(argv)?))),
         }
     }
 }
@@ -142,6 +193,7 @@ impl lutra_runner::Run for AnyRunner {
             Self::Postgres(r) => r.prepare(program).await,
             Self::Duckdb(r) => r.prepare(program).await,
             Self::Tcp(r) => r.prepare(program).await,
+            Self::Exec(r) => r.prepare(program).await,
         }
     }
 
@@ -151,6 +203,7 @@ impl lutra_runner::Run for AnyRunner {
             Self::Postgres(r) => r.execute(program_id, input).await,
             Self::Duckdb(r) => r.execute(program_id, input).await,
             Self::Tcp(r) => r.execute(program_id, input).await,
+            Self::Exec(r) => r.execute(program_id, input).await,
         }
     }
 
@@ -160,6 +213,7 @@ impl lutra_runner::Run for AnyRunner {
             Self::Postgres(r) => r.pull_schema().await,
             Self::Duckdb(r) => r.pull_schema().await,
             Self::Tcp(r) => r.pull_schema().await,
+            Self::Exec(r) => r.pull_schema().await,
         }
     }
 
@@ -169,6 +223,7 @@ impl lutra_runner::Run for AnyRunner {
             Self::Postgres(r) => r.release(program_id).await,
             Self::Duckdb(r) => r.release(program_id).await,
             Self::Tcp(r) => r.release(program_id).await,
+            Self::Exec(r) => r.release(program_id).await,
         }
     }
 
@@ -178,6 +233,7 @@ impl lutra_runner::Run for AnyRunner {
             Self::Postgres(r) => r.shutdown().await,
             Self::Duckdb(r) => r.shutdown().await,
             Self::Tcp(r) => r.shutdown().await,
+            Self::Exec(r) => r.shutdown().await,
         }
     }
 
@@ -187,6 +243,7 @@ impl lutra_runner::Run for AnyRunner {
             Self::Postgres(r) => r.get_externals().await,
             Self::Duckdb(r) => r.get_externals().await,
             Self::Tcp(r) => r.get_externals().await,
+            Self::Exec(r) => r.get_externals().await,
         }
     }
 }
@@ -196,6 +253,7 @@ pub(crate) enum AnyRunnerSync {
     Postgres(lutra_runner::SyncRunner<lutra_runner_postgres::RunnerAsync>),
     Duckdb(lutra_runner_duckdb::Runner),
     Tcp(lutra_runner::SyncRunner<lutra_runner::binary::tokio::Client<tokio::net::TcpStream>>),
+    Exec(lutra_runner::SyncRunner<exec::ExecClient>),
 }
 
 impl AnyRunnerSync {
@@ -238,6 +296,18 @@ impl AnyRunnerSync {
                     rt,
                 )))
             }
+            Spec::Exec { argv } => {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?;
+                let client = {
+                    let _guard = rt.enter();
+                    exec::ExecClient::spawn(argv)?
+                };
+                Ok(AnyRunnerSync::Exec(lutra_runner::SyncRunner::with_runtime(
+                    client, rt,
+                )))
+            }
         }
     }
 }
@@ -249,6 +319,7 @@ impl lutra_runner::RunSync for AnyRunnerSync {
             Self::Postgres(r) => r.prepare_sync(program),
             Self::Duckdb(r) => r.prepare_sync(program),
             Self::Tcp(r) => r.prepare_sync(program),
+            Self::Exec(r) => r.prepare_sync(program),
         }
     }
 
@@ -262,6 +333,7 @@ impl lutra_runner::RunSync for AnyRunnerSync {
             Self::Postgres(r) => r.execute_sync(program_id, input),
             Self::Duckdb(r) => r.execute_sync(program_id, input),
             Self::Tcp(r) => r.execute_sync(program_id, input),
+            Self::Exec(r) => r.execute_sync(program_id, input),
         }
     }
 
@@ -271,6 +343,7 @@ impl lutra_runner::RunSync for AnyRunnerSync {
             Self::Postgres(r) => r.pull_schema_sync(),
             Self::Duckdb(r) => r.pull_schema_sync(),
             Self::Tcp(r) => r.pull_schema_sync(),
+            Self::Exec(r) => r.pull_schema_sync(),
         }
     }
 
@@ -280,6 +353,7 @@ impl lutra_runner::RunSync for AnyRunnerSync {
             Self::Postgres(r) => r.release_sync(program_id),
             Self::Duckdb(r) => r.release_sync(program_id),
             Self::Tcp(r) => r.release_sync(program_id),
+            Self::Exec(r) => r.release_sync(program_id),
         }
     }
 
@@ -289,6 +363,7 @@ impl lutra_runner::RunSync for AnyRunnerSync {
             Self::Postgres(r) => r.shutdown_sync(),
             Self::Duckdb(r) => r.shutdown_sync(),
             Self::Tcp(r) => r.shutdown_sync(),
+            Self::Exec(r) => r.shutdown_sync(),
         }
     }
 
@@ -298,6 +373,7 @@ impl lutra_runner::RunSync for AnyRunnerSync {
             Self::Postgres(r) => r.get_externals_sync(),
             Self::Duckdb(r) => r.get_externals_sync(),
             Self::Tcp(r) => r.get_externals_sync(),
+            Self::Exec(r) => r.get_externals_sync(),
         }
     }
 }

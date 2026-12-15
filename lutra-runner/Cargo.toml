@@ -10,7 +10,7 @@ version = "0.6.0"
 [features]
 std = ["lutra-bin/std", "tracing/std", "lutra-bin-stream?/std"]
 async = ["std"]
-binary-tokio = ["tokio", "std", "dep:tracing", "lutra-bin-stream/tokio", "lutra-bin-stream/compression-zstd"]
+binary-tokio = ["tokio", "tokio/io-std", "std", "dep:tracing", "lutra-bin-stream/tokio", "lutra-bin-stream/compression-zstd"]
 binary-embedded = ["embedded-io-async", "lutra-bin-stream/async"]
 channel = ["tokio", "std"]
 sync = ["tokio", "tokio/rt", "std"]

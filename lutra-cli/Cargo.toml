@@ -38,7 +38,10 @@ tokio = { workspace = true, features = [
     "io-std",
     "sync",
     "net",
+    "process",
+    "time",
 ] }
+shlex = "2"
 strum = { workspace = true }
 tower-lsp-server = "0.23.0"
 codespan-lsp = "0.13.0"

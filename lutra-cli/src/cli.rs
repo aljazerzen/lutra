@@ -44,8 +44,8 @@ fn main() {
     match res {
         Ok(_) => {}
         Err(err) => {
-            println!("[Error]:");
-            println!("{err}");
+            eprintln!("[Error]:");
+            eprintln!("{err}");
             std::process::exit(1);
         }
     }
@@ -95,7 +95,7 @@ pub enum Action {
     /// Start language server (LSP)
     LanguageServer(language_server::Command),
 
-    /// Serve a runner proxy over TCP binary protocol
+    /// Serve a runner proxy over the binary protocol
     Serve(ServeCommand),
 }
 
@@ -145,7 +145,7 @@ pub fn check(cmd: CheckCommand) -> anyhow::Result<()> {
     }
 
     if !cmd.print_project {
-        println!("All good.")
+        eprintln!("All good.")
     }
 
     Ok(())
@@ -177,9 +177,8 @@ pub fn compile(cmd: CompileCommand) -> anyhow::Result<()> {
     let (program, ty) =
         lutra_compiler::compile(&project, &cmd.compile.with_program_name_hint("--program"))?;
 
-    println!("Compiled.");
+    eprintln!("Compiled.");
 
-    println!();
     println!("Input:  {}", lutra_bin::ir::print_ty(&ty.input));
     println!("Output: {}", lutra_bin::ir::print_ty(&ty.output));
     if !ty.defs.is_empty() {
@@ -197,8 +196,7 @@ pub fn compile(cmd: CompileCommand) -> anyhow::Result<()> {
         let out_file = project.source.get_project_dir().join(out);
 
         let program_lt = program.encode();
-        println!();
-        println!(
+        eprintln!(
             "Writing program to {} ({} bytes)",
             out_file.display(),
             program_lt.len()
@@ -277,25 +275,33 @@ pub fn run(cmd: RunCommand) -> anyhow::Result<()> {
     let to_project_path = |p: &str| project.source.get_absolute_path(p);
 
     // init runner
-    let runner = cmd.runner.into_spec(project.get_runner())?;
+    let runner = cmd.runner.into_spec(Some(&project))?;
     let mut runner = runners::AnyRunnerSync::connect(&runner)?;
 
-    // compile
-    let params =
-        lutra_compiler::CompileParams::from_externals(&cmd.program, &runner.get_externals_sync()?)
+    // shut down the runner even if compilation or execution fails
+    let res = (|| -> anyhow::Result<_> {
+        // compile
+        let externals = runner.get_externals_sync()?;
+        let params = lutra_compiler::CompileParams::from_externals(&cmd.program, &externals)
             .map_err(|e| anyhow::anyhow!("{e}"))?
             .with_program_name_hint("--program");
-    let (program, ty) = lutra_compiler::compile(&project, &params)?;
+        let (program, ty) = lutra_compiler::compile(&project, &params)?;
 
-    // read input
-    let input_path = cmd.input.as_deref().map(to_project_path);
-    let input = io::read_input(input_path, cmd.input_format, &ty)?;
+        // read input
+        let input_path = cmd.input.as_deref().map(to_project_path);
+        let input = io::read_input(input_path, cmd.input_format, &ty)?;
 
-    // execute
-    eprintln!("Executing...");
+        // execute
+        eprintln!("Executing...");
 
-    let handle = runner.prepare_sync(program)?;
-    let output = runner.execute_sync(handle, &input)?;
+        let handle = runner.prepare_sync(program)?;
+        let output = runner.execute_sync(handle, &input)?;
+        runner.release_sync(handle)?;
+        Ok((output, ty))
+    })();
+    let shutdown = runner.shutdown_sync();
+    let (output, ty) = res?;
+    shutdown?;
 
     // handle output
     let output_path = cmd.output.as_deref().map(to_project_path);
@@ -319,7 +325,7 @@ pub fn interactive(cmd: InteractiveCommand) -> anyhow::Result<()> {
     let project = lutra_compiler::check(source.clone(), Default::default())?;
 
     // init runner
-    let runner_params = cmd.runner.into_spec(project.get_runner())?;
+    let runner_params = cmd.runner.into_spec(Some(&project))?;
     let (mut runner, _) = runners::spawn(runner_params)?;
 
     // derive repr from runner externals
@@ -351,9 +357,12 @@ pub fn pull_schema(cmd: PullSchemaCommand) -> anyhow::Result<()> {
     let project = lutra_compiler::check(source_tree, cmd.check)?;
 
     // pull
-    let spec = cmd.runner.into_spec(project.get_runner())?;
+    let spec = cmd.runner.into_spec(Some(&project))?;
     let mut runner = runners::AnyRunnerSync::connect(&spec)?;
-    let schema = runner.pull_schema_sync()?;
+    let schema = runner.pull_schema_sync();
+    let shutdown = runner.shutdown_sync();
+    let schema = schema?;
+    shutdown?;
 
     // try update the @schema module
     if let Some(path) = lutra_project_tools::update_schema(&project, &schema)? {
@@ -408,8 +417,7 @@ pub fn gen_code(cmd: GenCodeCommand) -> anyhow::Result<()> {
 
     lutra_codegen::generate(&project, target, &cmd.output_file, cmd.options)?;
 
-    println!("Output written to {}", cmd.output_file.display());
-    println!("Done.");
+    eprintln!("Output written to {}", cmd.output_file.display());
 
     Ok(())
 }
@@ -453,6 +461,12 @@ pub struct ServeCommand {
     #[arg(long, default_value = "127.0.0.1:7373")]
     at: String,
 
+    /// Serve a single session over stdin and stdout instead of TCP.
+    ///
+    /// This makes the CLI usable as an `exec:` runner.
+    #[arg(long, conflicts_with = "at")]
+    stdio: bool,
+
     #[clap(flatten)]
     runner: runners::RunnerParams,
 }
@@ -462,9 +476,18 @@ pub async fn serve(cmd: ServeCommand) -> anyhow::Result<()> {
     let spec = cmd.runner.into_spec(None)?;
     let runner = runners::AnyRunner::connect(&spec).await?;
 
+    // stdio
+    if cmd.stdio {
+        let res = lutra_runner::binary::tokio::serve_stdio(&runner).await;
+        let shutdown = lutra_runner::Run::shutdown(&runner).await;
+        res?;
+        shutdown?;
+        return Ok(());
+    }
+
+    // TCP bind and listen
     let listener = tokio::net::TcpListener::bind(&cmd.at).await?;
     eprintln!("Listening on {}", cmd.at);
-
     loop {
         let (stream, peer) = listener.accept().await?;
         eprintln!("Connection from {peer}");
@@ -489,8 +512,8 @@ pub fn format(cmd: FormatCommand) -> anyhow::Result<()> {
     let (err, edits) = lutra_compiler::format(&source_tree);
 
     if let Some(err) = err {
-        println!("[Error]:");
-        println!("{err}");
+        eprintln!("[Error]:");
+        eprintln!("{err}");
     }
 
     let mut edits_by_source: HashMap<&path::Path, Vec<_>> = HashMap::new();

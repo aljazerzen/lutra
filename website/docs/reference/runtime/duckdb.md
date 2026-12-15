@@ -27,6 +27,10 @@ You can also make DuckDB the project default:
 @!runner("duckdb:data.duckdb")
 ```
 
+In `@!runner`, a relative path is resolved against the project directory, so
+`data.duckdb` refers to a file next to the project. In `--runner`, it is
+resolved against the current directory.
+
 ## Using DuckDB from Rust
 
 Add the DuckDB runner and generate `SqlDuckdb` programs in `build.rs`.

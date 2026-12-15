@@ -24,7 +24,7 @@ Commands:
   gen-code         Generate bindings code from a project
   gen-docs         Generate Markdown reference from a project
   language-server  Start language server (LSP)
-  serve            Serve a runner proxy over TCP binary protocol
+  serve            Serve a runner proxy over the binary protocol
   help             Print this message or the help of the given subcommand(s)
 
 Options:
@@ -40,12 +40,30 @@ Runners can be selected with `--runner <URL>` argument. Supported URL schemes:
 
 - `duckdb:PATH` — DuckDB runner
 - `postgres://DSN` — PostgreSQL runner
-- `interpreter` or `lt` — local interpreter
+- `interpreter:PATH` or `lt:PATH` — local interpreter; the optional `PATH`
+  is the directory that `std::fs` functions read from and write to
 - `tcp://HOST:PORT` — remote runner over the TCP binary protocol
+- `exec:COMMAND [ARGS...]` — runner subprocess that speaks the binary protocol
+  over its stdin and stdout
+
+`exec:` splits the command into arguments like a POSIX shell does: use single
+or double quotes for arguments that contain spaces. The command is not run
+through a shell, so variables, `~`, and globs are not expanded. Bare command
+names are looked up in `PATH`. Relative paths such as `./bin/runner` are
+resolved as described below.
+
+The subprocess inherits stderr, so it can write logs there. Lutra ends the
+session when the command finishes, waits for the subprocess to exit, and
+reports a non-zero exit status as an error.
 
 If the project root declares `@!runner("...")`, commands that operate on a
 project use that runner by default. Any explicit runner flag overrides the
 project default.
+
+Relative paths in `duckdb:PATH`, `interpreter:PATH`, and the `exec:` command
+are resolved against the project directory when they come from `@!runner`, and
+against the current directory when they come from `--runner`. This way, a
+project's default runner works regardless of where you run `lutra` from.
 
 Examples:
 
@@ -54,6 +72,7 @@ $ lutra run --project ./project.lt --runner lt
 $ lutra run --project ./project.lt --runner duckdb
 $ lutra interactive --project ./project.lt --runner 'postgres://user:pass@localhost:5432/db'
 $ lutra pull --project ./project.lt
+$ lutra run --project ./project.lt --runner 'exec:lutra serve --stdio --runner duckdb'
 ```
 
 ## `interactive`
@@ -266,15 +285,18 @@ $ lutra language-server --stdio
 
 ## `serve`
 
-Serve a runner proxy over the TCP binary protocol.
+Serve a runner proxy over the binary protocol.
 
 This starts a TCP server that exposes a selected runner to remote clients.
+With `--stdio`, it serves a single session over stdin and stdout instead,
+which makes it usable as an `exec:` runner.
 
 See [Runner selection](#runner).
 
 Common options:
 
-- `--at <HOST:PORT>` — bind address, default `127.0.0.1:5555`
+- `--at <HOST:PORT>` — bind address, default `127.0.0.1:7373`
+- `--stdio` — serve one session over stdin and stdout
 - runner selection flags
 
 Example:
