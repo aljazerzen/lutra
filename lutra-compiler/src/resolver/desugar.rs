@@ -33,14 +33,7 @@ impl PrFold for Desugarator {
         }
 
         // defs
-        for (name, mut def) in module_def.defs {
-            // move self-annotation into Def
-            if let Some(sub_module) = def.kind.as_module_mut() {
-                sub_module.annotations.append(&mut def.annotations);
-                def.annotations.append(&mut sub_module.annotations);
-            }
-
-            // desugar
+        for (name, def) in module_def.defs {
             defs.insert(name, self.fold_def(def)?);
         }
 

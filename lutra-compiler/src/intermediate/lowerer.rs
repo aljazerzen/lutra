@@ -1138,10 +1138,6 @@ pub(crate) fn lower_type_defs(project: &Project) -> ir::Module {
         }
 
         match &def.kind {
-            pr::DefKind::Module(_) => {
-                unreachable!("iter_def_re does not return modules");
-            }
-
             pr::DefKind::Expr(expr) => {
                 let expr = &expr.value;
                 let ty = lowerer.lower_ty(expr.ty.as_deref().unwrap());
@@ -1158,8 +1154,7 @@ pub(crate) fn lower_type_defs(project: &Project) -> ir::Module {
                 lowerer.type_defs_queue.push_back(name);
             }
 
-            pr::DefKind::Import(_) => {}
-            pr::DefKind::Anno(_) => {}
+            pr::DefKind::Module(_) | pr::DefKind::Import(_) | pr::DefKind::Anno(_) => {}
         }
     }
 

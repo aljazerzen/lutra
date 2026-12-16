@@ -101,25 +101,17 @@ impl ModuleDef {
         self.defs.iter()
     }
 
+    /// Iterates over all defs in this module and its sub-modules (including the sub-modules).
+    ///
+    /// Yields all defs of a module, followed by contents of each of its sub-modules.
     pub fn iter_defs_re(&self) -> impl Iterator<Item = (Path, &Def)> {
-        let non_modules = (self.defs.iter())
-            .filter(|(_, d)| !d.kind.is_module())
-            .map(|(name, d)| (Path::from_name(name), d));
-
-        let sub_defs = (self.defs.iter())
-            .filter(|(_, d)| d.kind.is_module())
-            .flat_map(|(name, d)| {
-                let sub_module = d.kind.as_module().unwrap();
-                sub_module
-                    .iter_defs_re()
-                    .map(|(p, d)| (Path::from_name(name).append(p), d))
-                    .collect_vec()
-            });
-
-        non_modules.chain(sub_defs)
+        DefsRecursive {
+            current: (Path::empty(), self, self.defs.iter()),
+            pending: Vec::new(),
+        }
     }
 
-    /// Collect all non-module def paths under this module into a set.
+    /// Collect paths of all defs under this module (including sub-modules) into a set.
     pub fn collect_unresolved(&self) -> std::collections::HashSet<Path> {
         let p = Path::empty();
         self.collect_unresolved_re(&p)
@@ -132,9 +124,8 @@ impl ModuleDef {
             path.push(name.clone());
             if let DefKind::Module(sub) = &def.kind {
                 paths.extend(sub.collect_unresolved_re(&path));
-            } else {
-                paths.insert(path);
             }
+            paths.insert(path);
         }
         paths
     }
@@ -345,6 +336,42 @@ impl Anno {
             .iter()
             .map(|i| Some(i.kind.as_literal()?.as_text()?.as_str()))
             .collect()
+    }
+}
+
+/// Iterator for [ModuleDef::iter_defs_re].
+struct DefsRecursive<'a> {
+    /// Module that is being iterated: its path, the module and its remaining defs
+    current: (Path, &'a ModuleDef, indexmap::map::Iter<'a, String, Def>),
+
+    /// Modules that still need to be iterated, last one is next
+    pending: Vec<(Path, &'a ModuleDef)>,
+}
+
+impl<'a> Iterator for DefsRecursive<'a> {
+    type Item = (Path, &'a Def);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            let (prefix, module, defs) = &mut self.current;
+            if let Some((name, def)) = defs.next() {
+                let mut path = prefix.clone();
+                path.push(name.clone());
+                return Some((path, def));
+            }
+
+            // current module is done: queue its sub-modules (reversed, so first is next)
+            for (name, def) in module.defs.iter().rev() {
+                if let DefKind::Module(sub_module) = &def.kind {
+                    let mut path = prefix.clone();
+                    path.push(name.clone());
+                    self.pending.push((path, sub_module));
+                }
+            }
+
+            let (path, module) = self.pending.pop()?;
+            self.current = (path, module, module.defs.iter());
+        }
     }
 }
 

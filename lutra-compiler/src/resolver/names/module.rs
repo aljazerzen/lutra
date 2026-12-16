@@ -55,7 +55,8 @@ impl<'a> DefNameResolver<'a> {
             scope_id_gen: &mut self.scope_id_gen,
             target_spans: &mut self.target_spans,
             // -- config --
-            current: &self.current,
+            scope_mod: (self.current.parent()).unwrap_or(self.current.as_steps()),
+            current: Some(&self.current),
             allow_recursive,
             // -- state --
             scopes: Vec::new(),
@@ -198,19 +199,18 @@ impl<'a> DefNameResolver<'a> {
         let mut submodules = Vec::new();
         let mut defs = Vec::new();
         for (name, def) in &module.defs {
-            match &def.kind {
-                pr::DefKind::Module(_) => {
-                    submodules.push(name.clone());
-                }
-                pr::DefKind::Import(_) => {}
-                _ => {
-                    self.current.push(name.clone());
-                    let unresolved = self.unresolved.contains(&self.current);
-                    let name = self.current.pop().unwrap();
-                    if unresolved {
-                        defs.push(name);
-                    }
-                }
+            if def.kind.is_import() {
+                continue;
+            }
+            if def.kind.is_module() {
+                submodules.push(name.clone());
+            }
+
+            self.current.push(name.clone());
+            let unresolved = self.unresolved.contains(&self.current);
+            let name = self.current.pop().unwrap();
+            if unresolved {
+                defs.push(name);
             }
         }
         let _ = module;
@@ -227,41 +227,64 @@ impl<'a> DefNameResolver<'a> {
             tracing::trace!("def {name}");
             self.current.push(name);
 
-            // take the def kind out (replace with a placeholder)
-            let mut def = {
-                let def_slot = self.root.get_mut(&self.current).unwrap();
-                std::mem::replace(def_slot, pr::Def::dummy())
-            };
+            // resolve the def kind
+            let def = self.root.get_mut(&self.current).unwrap();
+            if def.kind.is_module() {
+                // contents are resolved as separate defs, but the module
+                // is still in resolution order, so its annotations get validated
+                self.refs_vars.push((self.current.clone(), Vec::new()));
+            } else {
+                // take the def kind out (replace with a placeholder)
+                let kind = std::mem::replace(&mut def.kind, pr::DefKind::dummy());
+                let span = def.span;
 
-            // resolve the def
-            let mut r = self.init_expr_resolver(true);
-            def.kind = r.fold_def_kind(def.kind).with_span_fallback(def.span)?;
+                let mut r = self.init_expr_resolver(true);
+                let kind = r.fold_def_kind(kind).with_span_fallback(span)?;
 
-            let mut refs = r.refs;
-            refs.retain(|p| p != r.current); // filter out self-references
-            match &def.kind {
-                pr::DefKind::Expr(_) | pr::DefKind::External(_) => {
-                    self.refs_vars.push((self.current.clone(), refs));
+                let mut refs = r.refs;
+                refs.retain(|p| p != &self.current); // filter out self-references
+                match &kind {
+                    pr::DefKind::Expr(_) | pr::DefKind::External(_) => {
+                        self.refs_vars.push((self.current.clone(), refs));
+                    }
+                    pr::DefKind::Ty(_) | pr::DefKind::Anno(_) => {
+                        self.refs_tys.push((self.current.clone(), refs));
+                    }
+                    pr::DefKind::Module(_) | pr::DefKind::Import(_) => {
+                        unreachable!()
+                    }
                 }
-                pr::DefKind::Ty(_) | pr::DefKind::Anno(_) => {
-                    self.refs_tys.push((self.current.clone(), refs));
-                }
-                pr::DefKind::Module(_) | pr::DefKind::Import(_) => {
-                    unreachable!()
-                }
+
+                // put the resolved kind back in
+                self.root.get_mut(&self.current).unwrap().kind = kind;
             }
 
             // resolve annotations
+            let def = self.root.get_mut(&self.current).unwrap();
+            let outer = std::mem::take(&mut def.annotations);
+            let inner = (def.kind.as_module_mut())
+                .map(|m| std::mem::take(&mut m.annotations))
+                .unwrap_or_default();
+            let is_module = def.kind.is_module();
+
+            // outer annotations are resolved from the parent module, like the def itself
             let mut r = self.init_expr_resolver(true);
-            let annotations = std::mem::take(&mut def.annotations);
-            for ann in annotations {
-                let expr = Box::new(r.fold_expr(*ann.expr)?);
-                def.annotations.push(pr::Anno { expr });
+            if is_module {
+                r.current = None; // modules are not taken out of the module tree
+            }
+            let mut annotations = resolve_annotations(&mut r, outer)?;
+
+            // inner annotations are resolved from within the module
+            if !inner.is_empty() {
+                let mut r = self.init_expr_resolver(true);
+                r.scope_mod = r.current.unwrap().as_steps();
+                r.current = None;
+                annotations.extend(resolve_annotations(&mut r, inner)?);
             }
 
-            // put the resolved def back in
-            let def_slot = self.root.get_mut(&self.current).unwrap();
-            *def_slot = def;
+            // once resolved, position of annotations does not matter anymore,
+            // so all annotations are stored in the def
+            self.root.get_mut(&self.current).unwrap().annotations = annotations;
 
             // mark as resolved
             self.unresolved.remove(&self.current);
@@ -283,12 +306,19 @@ impl<'a> DefNameResolver<'a> {
         let annotations = std::mem::take(&mut self.root.annotations);
 
         let mut r = self.init_expr_resolver(false);
-        let mut resolved = Vec::with_capacity(annotations.len());
-        for a in annotations {
-            let expr = Box::new(r.fold_expr(*a.expr)?);
-            resolved.push(pr::Anno { expr });
-        }
-        self.root.annotations = resolved;
+        self.root.annotations = resolve_annotations(&mut r, annotations)?;
         Ok(())
     }
+}
+
+fn resolve_annotations(
+    r: &mut super::expr::NameResolver,
+    annotations: Vec<pr::Anno>,
+) -> Result<Vec<pr::Anno>> {
+    let mut resolved = Vec::with_capacity(annotations.len());
+    for a in annotations {
+        let expr = Box::new(r.fold_expr(*a.expr)?);
+        resolved.push(pr::Anno { expr });
+    }
+    Ok(resolved)
 }

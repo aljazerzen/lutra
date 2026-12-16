@@ -22,6 +22,11 @@ anno rust_derive(macros: [Text])
 ## field names, enum variant labels, and optional-field presence.
 anno inject_type()
 
+## Annotates a module as the target of `lutra pull`.
+##
+## Pulling the runner's interface replaces the contents of this module.
+anno schema()
+
 ## Annotates a module as the root of external function ids.
 ##
 ## External functions within this module are identified by their path

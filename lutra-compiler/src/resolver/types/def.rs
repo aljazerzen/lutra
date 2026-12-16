@@ -121,10 +121,8 @@ impl super::TypeResolver<'_> {
         def: pr::DefKind,
     ) -> Result<pr::DefKind> {
         Ok(match def {
-            pr::DefKind::Module(_) => {
-                unreachable!("module def cannot be unresolved at this point")
-                // it should have been converted into Module in [crate::resolver::module::init_root]
-            }
+            // module contents are resolved as separate defs, only its annotations remain
+            pr::DefKind::Module(module_def) => pr::DefKind::Module(module_def),
             pr::DefKind::Expr(expr_def) => {
                 // push a top-level scope for exprs that need inference type args but are not wrapped into a function
                 let scope = scope::Scope::new(usize::MAX, scope::ScopeKind::Isolated);

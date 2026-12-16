@@ -64,6 +64,16 @@ Annotates an external function to receive its monomorphized function type,
 injected into the runtime call so the native implementation can inspect
 field names, enum variant labels, and optional-field presence.
 
+## `anno` schema
+
+```lutra
+anno schema()
+```
+
+Annotates a module as the target of `lutra pull`.
+
+Pulling the runner's interface replaces the contents of this module.
+
 ## `anno` external_root
 
 ```lutra

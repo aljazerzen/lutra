@@ -21,7 +21,10 @@ pub struct NameResolver<'a> {
     pub target_spans: &'a mut Vec<(Span, crate::project::TargetSpan)>,
 
     // -- config --
-    pub current: &'a pr::Path,
+    /// Module in which names are looked up
+    pub scope_mod: &'a [String],
+    /// Def that is being resolved (and is taken out of the module tree)
+    pub current: Option<&'a pr::Path>,
     pub allow_recursive: bool,
 
     // -- state --
@@ -45,11 +48,7 @@ impl NameResolver<'_> {
     }
 
     pub fn resolve_path(&self, path: &pr::Path) -> Result<pr::Path> {
-        self.lookup_in_mod_tree(self.get_current_mod(), path)
-    }
-
-    fn get_current_mod(&self) -> &[String] {
-        self.current.parent().unwrap_or(self.current.as_steps())
+        self.lookup_in_mod_tree(self.scope_mod, path)
     }
 }
 
@@ -262,7 +261,7 @@ impl NameResolver<'_> {
         }
 
         // case 2: name in module tree
-        let fq = (self.lookup_in_mod_tree(self.get_current_mod(), ident)).inspect_err(|_| {
+        let fq = (self.lookup_in_mod_tree(self.scope_mod, ident)).inspect_err(|_| {
             tracing::debug!("scopes: {:?}", self.scopes);
         })?;
         self.refs.push(fq.clone());
@@ -317,7 +316,7 @@ impl NameResolver<'_> {
         base_fq.push(first);
 
         // Self-reference: the def currently being resolved.
-        if self.current == &base_fq {
+        if self.current == Some(&base_fq) {
             return if steps.is_empty() && self.allow_recursive {
                 Ok(base_fq)
             } else {

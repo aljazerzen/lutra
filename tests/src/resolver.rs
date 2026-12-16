@@ -2688,6 +2688,119 @@ fn anno_05_non_const_arg() {
 }
 
 #[test]
+fn anno_06_module() {
+    insta::assert_snapshot!(_test_ty(r#"
+    anno deprecated(reason: Text)
+
+    @deprecated("use new_api instead")
+    @std::schema
+    module a {
+      @!std::external_root
+    }
+
+    const main: Int64 = 1
+    "#), @"Int64");
+}
+
+#[test]
+fn anno_07_module_unknown() {
+    insta::assert_snapshot!(_test_err(r#"
+    @nonexistent
+    module a {}
+
+    const main: Int64 = 1
+    "#), @"
+    Error:
+       ╭─[ <unknown>:2:6 ]
+       │
+     2 │     @nonexistent
+       │      ─────┬─────
+       │           ╰─────── name does not exist
+    ───╯
+    ");
+}
+
+#[test]
+fn anno_08_module_self_unknown() {
+    insta::assert_snapshot!(_test_err(r#"
+    module a {
+      module b {
+        @!nonexistent
+      }
+    }
+
+    const main: Int64 = 1
+    "#), @"
+    Error:
+       ╭─[ <unknown>:4:11 ]
+       │
+     4 │         @!nonexistent
+       │           ─────┬─────
+       │                ╰─────── name does not exist
+    ───╯
+    ");
+}
+
+#[test]
+fn anno_09_module_wrong_args() {
+    insta::assert_snapshot!(_test_err(r#"
+    @std::doc(false)
+    module a {}
+
+    const main: Int64 = 1
+    "#), @"
+    [E0006] Error:
+       ╭─[ <unknown>:2:15 ]
+       │
+     2 │     @std::doc(false)
+       │               ──┬──
+       │                 ╰──── expected type `Text`, but found type `Bool`
+    ───╯
+    ");
+}
+
+#[test]
+fn anno_10_module_scope() {
+    // outer annotations are resolved from the parent module,
+    // inner annotations are resolved from within the module
+    insta::assert_snapshot!(_test_ty(r#"
+    anno top()
+
+    @top
+    @a::x
+    module a {
+      @!x
+      @!super::top
+
+      anno x()
+    }
+
+    const main: Int64 = 1
+    "#), @"Int64");
+}
+
+#[test]
+fn anno_11_module_scope_inner() {
+    insta::assert_snapshot!(_test_err(r#"
+    anno top()
+
+    module a {
+      @!top
+    }
+
+    const main: Int64 = 1
+    "#), @"
+    Error:
+       ╭─[ <unknown>:5:9 ]
+       │
+     5 │       @!top
+       │         ─┬─
+       │          ╰─── name does not exist
+    ───╯
+    ");
+}
+
+#[test]
 fn types_56_std_eq_composites() {
     insta::assert_snapshot!(_test_ty(r#"
         type Color: enum {red, green, blue}
