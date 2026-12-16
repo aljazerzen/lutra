@@ -1,11 +1,12 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::{BitAnd, Shr};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use lutra_bin::Decode;
 use lutra_bin::{ReaderExt, br};
 
-use crate::{ArrayWriter, Data, EnumWriter, NativeModule};
+use crate::{ArrayWriter, Data, EnumWriter, Modules};
 
 type Addr = usize;
 
@@ -32,7 +33,7 @@ pub struct Interpreter {
 pub enum Cell {
     Data(Data),
     Function(Rc<Closure>),
-    FunctionNative(Box<(NativeFunction, Rc<[u8]>)>),
+    FunctionIntrinsic(Box<(IntrinsicFunction, Rc<[u8]>)>),
     Vacant,
 }
 
@@ -69,8 +70,12 @@ struct FreeVariables {
     bindings: Vec<br::Sid>,
 }
 
-pub type NativeFunction =
-    &'static dyn Fn(&mut Interpreter, &[u8], Vec<Cell>) -> Result<Cell, EvalError>;
+/// Intrinsic implementation of an external function. See [crate::IntrinsicModule].
+///
+/// Receives the interpreter, static args of the external symbol and the
+/// argument cells. Can capture state, such as clients or configuration.
+pub type IntrinsicFunction =
+    Arc<dyn Fn(&mut Interpreter, &[u8], Vec<Cell>) -> Result<Cell, EvalError> + Send + Sync>;
 
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum EvalError {
@@ -84,14 +89,15 @@ pub enum EvalError {
     WorkInProgress,
     #[error("bug")]
     Bug,
-    #[error("error: {0}")]
+    /// Panic of an external function.
+    #[error("{0}")]
     ExternalError(String),
 }
 
 pub fn evaluate(
     program: &br::Program,
     input: Vec<u8>,
-    native_modules: &[(&str, &dyn NativeModule)],
+    modules: &Modules,
     file_system: Option<std::path::PathBuf>,
 ) -> Result<Vec<u8>, EvalError> {
     let mut interpreter = Interpreter {
@@ -105,14 +111,13 @@ pub fn evaluate(
     };
 
     // load external symbols
-    let native_modules: HashMap<&str, _> = native_modules.iter().map(|a| (a.0, a.1)).collect();
     for external in &program.externals {
-        let Some(function) = find_external_func(external, &native_modules) else {
+        let Some(function) = modules.lookup(&external.id) else {
             return Err(EvalError::MissingFuncImpl {
                 external_id: external.id.clone(),
             });
         };
-        interpreter.allocate(Cell::FunctionNative(Box::new((
+        interpreter.allocate(Cell::FunctionIntrinsic(Box::new((
             function,
             Rc::from(external.static_args.clone()),
         ))));
@@ -130,15 +135,6 @@ pub fn evaluate(
         return Err(EvalError::BadProgram);
     };
     Ok(value.flatten())
-}
-
-fn find_external_func(
-    external: &br::ExternalSymbol,
-    native_modules: &HashMap<&str, &dyn NativeModule>,
-) -> Option<NativeFunction> {
-    let (mod_id, def_name) = external.id.rsplit_once("::")?;
-    let module = native_modules.get(mod_id)?;
-    module.lookup_native_symbol(def_name)
 }
 
 impl Interpreter {
@@ -283,7 +279,7 @@ impl Interpreter {
             br::ExprKind::Pointer(sid) => {
                 let mem_cell = self.get_cell(*sid)?;
                 match mem_cell {
-                    Cell::Data(..) | Cell::Function(..) | Cell::FunctionNative(..) => {
+                    Cell::Data(..) | Cell::Function(..) | Cell::FunctionIntrinsic(..) => {
                         mem_cell.clone()
                     }
 
@@ -452,7 +448,7 @@ impl Interpreter {
                 }
                 Ok(res)
             }
-            Cell::FunctionNative(func) => func.0(self, &func.1, args),
+            Cell::FunctionIntrinsic(func) => func.0(self, &func.1, args),
             Cell::Data(_) => Err(EvalError::BadProgram),
             Cell::Vacant => Err(EvalError::Bug),
         }
@@ -464,7 +460,7 @@ impl Cell {
         match self {
             Cell::Data(val) => Some(val),
             Cell::Function(..) => None,
-            Cell::FunctionNative(..) => None,
+            Cell::FunctionIntrinsic(..) => None,
             Cell::Vacant => None,
         }
     }
@@ -473,7 +469,7 @@ impl Cell {
         match self {
             Cell::Data(val) => Ok(val),
             Cell::Function(..) => Err(self),
-            Cell::FunctionNative(..) => Err(self),
+            Cell::FunctionIntrinsic(..) => Err(self),
             Cell::Vacant => Err(self),
         }
     }

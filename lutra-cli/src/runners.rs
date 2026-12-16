@@ -141,7 +141,7 @@ impl Spec {
 }
 
 pub(crate) enum AnyRunner {
-    Interpreter(lutra_runner::AsyncRunner<lutra_interpreter::InterpreterRunner<'static>>),
+    Interpreter(lutra_runner::AsyncRunner<lutra_interpreter::InterpreterRunner>),
     Postgres(lutra_runner_postgres::RunnerAsync),
     Duckdb(lutra_runner::AsyncRunner<lutra_runner_duckdb::Runner>),
     Tcp(lutra_runner::binary::tokio::Client<tokio::net::TcpStream>),
@@ -249,7 +249,7 @@ impl lutra_runner::Run for AnyRunner {
 }
 
 pub(crate) enum AnyRunnerSync {
-    Interpreter(lutra_interpreter::InterpreterRunner<'static>),
+    Interpreter(lutra_interpreter::InterpreterRunner),
     Postgres(lutra_runner::SyncRunner<lutra_runner_postgres::RunnerAsync>),
     Duckdb(lutra_runner_duckdb::Runner),
     Tcp(lutra_runner::SyncRunner<lutra_runner::binary::tokio::Client<tokio::net::TcpStream>>),

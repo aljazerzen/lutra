@@ -126,6 +126,65 @@ such as `my_project::get_user`. The function arguments are passed as program
 input. Servers that implement external functions natively can accept these
 programs without interpreting Lutra code.
 
+## Implement external functions in Rust
+
+Declare external functions in a module:
+
+```lt title="lutra/tasks.lt"
+submodule
+
+type Issue: {id: Int64, title: Text}
+
+external func issues_list(min_id: Int64): [Issue]
+```
+
+Enable function traits in `build.rs`:
+
+```rust title="build.rs"
+lutra_codegen::check_and_generate(
+    "lutra",
+    lutra_codegen::GenerateOptions::default().function_traits(),
+);
+```
+
+For each module with functions, this generates a `Functions` trait and a
+`Module` that adapts an implementation for runners. Implementations take
+`&self`, so they can hold state such as HTTP clients or configuration:
+
+```rust title="src/main.rs"
+use lutra_runner::BoxError;
+
+struct Tasks {
+    token: String,
+}
+
+impl generated::tasks::Functions for Tasks {
+    fn issues_list(&self, min_id: i64) -> Result<Vec<generated::tasks::Issue>, BoxError> {
+        // ...
+    }
+}
+```
+
+Returning an error makes the program panic. A panic reports only the error
+message, so any error type works with `?`, including `anyhow::Error`.
+Failures that callers should handle belong in the return type, for example
+`enum {Created, Missing}`.
+
+Both the interpreter and `CallRunner` accept the same wrapper:
+
+```rust
+let module = generated::tasks::Module(Tasks { token });
+
+let runner = lutra_interpreter::InterpreterRunner::default().with_module(module);
+// or
+let runner = lutra_runner::CallRunner::new().with_module(module);
+```
+
+The wrapper registers the functions under the ids that the compiler emits for
+them, such as `tasks::issues_list`. These ids follow the same rules as in
+programs: inside a module annotated with `@std::external_root`, ids are
+relative to that module.
+
 ## Switch to DuckDB
 
 For DuckDB-backed programs, change both the generated program repr and the runtime dependency.

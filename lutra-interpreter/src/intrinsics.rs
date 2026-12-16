@@ -1,7 +1,43 @@
+use std::sync::Arc;
+
 use lutra_bin::Encode;
 
 use crate::interpreter::{Cell, Interpreter};
-use crate::{Data, NativeModule};
+use crate::{Data, EvalError, IntrinsicFunction, IntrinsicModule};
+
+/// Intrinsic modules that are registered by default.
+pub(crate) fn builtin_modules() -> [(&'static str, Arc<dyn IntrinsicModule>); 9] {
+    [
+        ("std::convert", Arc::new(Builtin(std_convert::Module))),
+        ("std::ops", Arc::new(Builtin(std_ops::Module))),
+        ("std::array", Arc::new(Builtin(std_array::Module))),
+        ("std::text", Arc::new(Builtin(std_text::Module))),
+        ("std::math", Arc::new(Builtin(std_math::Module))),
+        ("std::fs", Arc::new(Builtin(std_fs::Module))),
+        ("std::date", Arc::new(Builtin(std_date::Module))),
+        ("std::timestamp", Arc::new(Builtin(std_timestamp::Module))),
+        ("interpreter", Arc::new(Builtin(interpreter::Module))),
+    ]
+}
+
+/// Builtin intrinsic function, implemented as a plain `fn` item.
+pub(crate) type BuiltinFn =
+    &'static (dyn Fn(&mut Interpreter, &[u8], Vec<Cell>) -> Result<Cell, EvalError> + Sync);
+
+/// Module of builtin functions, which don't capture any state.
+pub(crate) trait BuiltinModule: Send + Sync {
+    fn lookup(&self, id: &str) -> Option<BuiltinFn>;
+}
+
+/// Adapts a [BuiltinModule] to a [IntrinsicModule].
+struct Builtin<M>(M);
+
+impl<M: BuiltinModule> IntrinsicModule for Builtin<M> {
+    fn lookup(&self, id: &str) -> Option<IntrinsicFunction> {
+        let func = self.0.lookup(id)?;
+        Some(Arc::new(func))
+    }
+}
 
 /// Generates a typed cast function: source type → target type, no layout args.
 macro_rules! typed_cast {
@@ -36,12 +72,12 @@ macro_rules! neg_arg {
 
 pub mod std_convert {
     use crate::EvalError;
-    use crate::native::*;
+    use crate::intrinsics::*;
 
     pub struct Module;
 
-    impl NativeModule for Module {
-        fn lookup_native_symbol(&self, id: &str) -> Option<crate::interpreter::NativeFunction> {
+    impl BuiltinModule for Module {
+        fn lookup(&self, id: &str) -> Option<BuiltinFn> {
             Some(match id {
                 // to_int8 casts
                 "to_int8_int8" => &to_int8_int8,
@@ -316,14 +352,14 @@ pub mod std_convert {
 pub mod std_ops {
     use ::std::cmp::Ordering;
 
-    use crate::native::assume::exactly_n;
-    use crate::native::*;
+    use crate::intrinsics::assume::exactly_n;
+    use crate::intrinsics::*;
     use crate::{Data, EvalError};
 
     pub struct Module;
 
-    impl NativeModule for Module {
-        fn lookup_native_symbol(&self, id: &str) -> Option<crate::interpreter::NativeFunction> {
+    impl BuiltinModule for Module {
+        fn lookup(&self, id: &str) -> Option<BuiltinFn> {
             Some(match id {
                 "div_int8" => &div_int8,
                 "div_int16" => &div_int16,
@@ -728,7 +764,7 @@ pub mod std_array {
     use ::std::borrow::Cow;
     use ::std::collections::HashMap;
 
-    use crate::native::*;
+    use crate::intrinsics::*;
     use crate::{ArrayWriter, Data, EnumWriter, EvalError, TupleWriter};
     use lutra_bin::br::statics::{
         FromColumnarArgs, GroupArgs, IndexArgs, ItemHeadArgs, ItemLayoutArgs, MapArgs, ShiftArgs,
@@ -747,8 +783,8 @@ pub mod std_array {
 
     pub struct Module;
 
-    impl NativeModule for Module {
-        fn lookup_native_symbol(&self, id: &str) -> Option<crate::interpreter::NativeFunction> {
+    impl BuiltinModule for Module {
+        fn lookup(&self, id: &str) -> Option<BuiltinFn> {
             Some(match id {
                 "index" => &index,
                 "map" => &map,
@@ -1735,13 +1771,13 @@ pub mod std_array {
 }
 
 pub mod std_text {
-    use crate::{Data, EvalError, native::*};
+    use crate::{Data, EvalError, intrinsics::*};
     use lutra_bin::ReaderExt;
 
     pub struct Module;
 
-    impl NativeModule for Module {
-        fn lookup_native_symbol(&self, id: &str) -> Option<crate::interpreter::NativeFunction> {
+    impl BuiltinModule for Module {
+        fn lookup(&self, id: &str) -> Option<BuiltinFn> {
             Some(match id {
                 "concat" => &concat,
                 "length" => &length,
@@ -1872,13 +1908,14 @@ pub mod std_text {
 }
 
 pub mod std_math {
-    use crate::native::{assume, encode};
-    use crate::{Cell, EvalError, Interpreter, NativeModule};
+    use crate::intrinsics::{BuiltinFn, BuiltinModule};
+    use crate::intrinsics::{assume, encode};
+    use crate::{Cell, EvalError, Interpreter};
 
     pub struct Module;
 
-    impl NativeModule for Module {
-        fn lookup_native_symbol(&self, id: &str) -> Option<crate::interpreter::NativeFunction> {
+    impl BuiltinModule for Module {
+        fn lookup(&self, id: &str) -> Option<BuiltinFn> {
             Some(match id {
                 "abs_int8" => &abs_int8,
                 "abs_int16" => &abs_int16,
@@ -1934,7 +1971,7 @@ pub mod std_fs {
     use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
     use parquet::arrow::arrow_writer::ArrowWriter;
 
-    use crate::{Data, EvalError, native::*};
+    use crate::{Data, EvalError, intrinsics::*};
 
     impl Interpreter {
         fn resolve_path(&self, path: &str) -> Result<path::PathBuf, EvalError> {
@@ -1954,8 +1991,8 @@ pub mod std_fs {
 
     pub struct Module;
 
-    impl NativeModule for Module {
-        fn lookup_native_symbol(&self, id: &str) -> Option<crate::interpreter::NativeFunction> {
+    impl BuiltinModule for Module {
+        fn lookup(&self, id: &str) -> Option<BuiltinFn> {
             Some(match id {
                 "read_parquet" => &read_parquet,
                 "write_parquet" => &write_parquet,
@@ -2050,12 +2087,12 @@ pub mod std_fs {
 pub mod std_date {
     use chrono::Datelike;
 
-    use crate::{Data, EvalError, native::*};
+    use crate::{Data, EvalError, intrinsics::*};
 
     pub struct Module;
 
-    impl NativeModule for Module {
-        fn lookup_native_symbol(&self, id: &str) -> Option<crate::interpreter::NativeFunction> {
+    impl BuiltinModule for Module {
+        fn lookup(&self, id: &str) -> Option<BuiltinFn> {
             Some(match id {
                 "to_timestamp" => &to_timestamp,
                 "to_year_month_day" => &to_year_month_day,
@@ -2121,12 +2158,12 @@ pub mod std_date {
 }
 
 pub mod std_timestamp {
-    use crate::{EvalError, native::*};
+    use crate::{EvalError, intrinsics::*};
 
     pub struct Module;
 
-    impl NativeModule for Module {
-        fn lookup_native_symbol(&self, id: &str) -> Option<crate::interpreter::NativeFunction> {
+    impl BuiltinModule for Module {
+        fn lookup(&self, id: &str) -> Option<BuiltinFn> {
             Some(match id {
                 "to_date" => &to_date,
                 _ => return None,
@@ -2152,12 +2189,12 @@ pub mod std_timestamp {
 }
 
 pub mod interpreter {
-    use crate::{EvalError, native::*};
+    use crate::{EvalError, intrinsics::*};
 
     pub struct Module;
 
-    impl NativeModule for Module {
-        fn lookup_native_symbol(&self, id: &str) -> Option<crate::interpreter::NativeFunction> {
+    impl BuiltinModule for Module {
+        fn lookup(&self, id: &str) -> Option<BuiltinFn> {
             Some(match id {
                 "version" => &version,
                 _ => return None,
@@ -2179,7 +2216,7 @@ mod assume {
         match cell {
             Cell::Data(val) => Ok(val),
             Cell::Function(..) => Err(EvalError::BadProgram),
-            Cell::FunctionNative(..) => Err(EvalError::BadProgram),
+            Cell::FunctionIntrinsic(..) => Err(EvalError::BadProgram),
             Cell::Vacant => Err(EvalError::Bug),
         }
     }
@@ -2188,7 +2225,7 @@ mod assume {
         match cell {
             Cell::Data(val) => Ok(val),
             Cell::Function(..) => Err(EvalError::BadProgram),
-            Cell::FunctionNative(..) => Err(EvalError::BadProgram),
+            Cell::FunctionIntrinsic(..) => Err(EvalError::BadProgram),
             Cell::Vacant => Err(EvalError::Bug),
         }
     }

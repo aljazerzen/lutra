@@ -116,13 +116,13 @@ mod tests {
         // externals are identified relative to the @schema module
         let project = lutra_compiler::check(source_tree, Default::default()).unwrap();
         let (path, _) = project.find_by_anno(lutra_compiler::pr::Anno::as_std_schema)[0].clone();
-        let fq = path.append(lutra_compiler::pr::Path::new(["linear", "count"].to_vec()));
-        assert_eq!(project.root_module.get_external_id(&fq), "linear::count");
+        let fq = path.append(lutra_compiler::pr::Path::new(["tasks", "count"].to_vec()));
+        assert_eq!(project.root_module.get_external_id(&fq), "tasks::count");
 
         second.join("\n---\n")
     }
 
-    const SCHEMA: &str = "module linear {\n  external func count(): Int64\n}";
+    const SCHEMA: &str = "module tasks {\n  external func count(): Int64\n}";
 
     #[test]
     fn pull_inline_module() {
@@ -130,7 +130,7 @@ mod tests {
         let tree = SourceTree::single("".into(), source.into());
         assert_eq!(
             _pull_twice(tree, SCHEMA),
-            "@std::schema\nmodule cap {\n@!std::external_root\nmodule linear {\n  external func count(): Int64\n}}\n"
+            "@std::schema\nmodule cap {\n@!std::external_root\nmodule tasks {\n  external func count(): Int64\n}}\n"
         );
     }
 
@@ -140,7 +140,7 @@ mod tests {
         let tree = SourceTree::single("".into(), source.into());
         assert_eq!(
             _pull_twice(tree, SCHEMA),
-            "@std::schema\n@std::external_root\nmodule cap {module linear {\n  external func count(): Int64\n}}\n"
+            "@std::schema\n@std::external_root\nmodule cap {module tasks {\n  external func count(): Int64\n}}\n"
         );
     }
 
@@ -155,7 +155,7 @@ mod tests {
         );
         assert_eq!(
             _pull_twice(tree, SCHEMA),
-            "module foo {}\n\n---\nsubmodule\n@!std::schema\n@!std::external_root\nmodule linear {\n  external func count(): Int64\n}\n"
+            "module foo {}\n\n---\nsubmodule\n@!std::schema\n@!std::external_root\nmodule tasks {\n  external func count(): Int64\n}\n"
         );
     }
 }

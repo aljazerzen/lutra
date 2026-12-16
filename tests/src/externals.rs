@@ -217,17 +217,17 @@ fn call_external_root() {
     let source = r#"
         @std::external_root
         module cap {
-          module linear {
+          module tasks {
             external func issues_list(): [Int64]
           }
         }
     "#;
-    let id = _compile_call(source, "cap::linear::issues_list", &["linear"]).unwrap();
-    assert_eq!(id, "linear::issues_list");
+    let id = _compile_call(source, "cap::tasks::issues_list", &["tasks"]).unwrap();
+    assert_eq!(id, "tasks::issues_list");
 
     // the full path is not provided
-    let err = _compile_call(source, "cap::linear::issues_list", &["cap"]).unwrap_err();
-    assert!(err.contains("linear::issues_list"), "got: {err}");
+    let err = _compile_call(source, "cap::tasks::issues_list", &["cap"]).unwrap_err();
+    assert!(err.contains("tasks::issues_list"), "got: {err}");
 }
 
 #[test]
@@ -235,7 +235,7 @@ fn call_external_root_self_annotation() {
     let source = r#"
         module deeply {
           module nested {
-            module linear {
+            module tasks {
               @!std::external_root
 
               external func issues_list(): [Int64]
@@ -245,7 +245,7 @@ fn call_external_root_self_annotation() {
     "#;
     let id = _compile_call(
         source,
-        "deeply::nested::linear::issues_list",
+        "deeply::nested::tasks::issues_list",
         &["issues_list"],
     );
     assert_eq!(id.unwrap(), "issues_list");
@@ -278,14 +278,14 @@ fn external_root_in_function_body() {
     let source = r#"
         @std::external_root
         module cap {
-          module linear {
+          module tasks {
             external func count(): Int64
           }
         }
-        func main(): Int64 -> cap::linear::count()
+        func main(): Int64 -> cap::tasks::count()
     "#;
     let err = _compile_with(source, Repr::BytecodeLt, vec!["std", "cap"]).unwrap_err();
-    assert!(err.contains("`linear::count`"), "got: {err}");
+    assert!(err.contains("`tasks::count`"), "got: {err}");
 
-    _compile_with(source, Repr::BytecodeLt, vec!["std", "linear"]).unwrap();
+    _compile_with(source, Repr::BytecodeLt, vec!["std", "tasks"]).unwrap();
 }

@@ -3,6 +3,7 @@
 pub mod binary;
 
 mod call;
+mod external;
 
 #[cfg(feature = "channel")]
 pub mod channel;
@@ -14,6 +15,7 @@ mod sync;
 mod r#async;
 
 pub use call::{CallFunction, CallRunner};
+pub use external::{BoxError, ExternalFunction, ExternalModule};
 
 #[cfg(feature = "sync")]
 pub use sync::SyncRunner;
@@ -212,6 +214,15 @@ impl proto::Error {
         proto::Error {
             display: "unsupported program repr".to_string(),
             code: Some(crate::error_codes::PREPARE_ERROR.to_string()),
+        }
+    }
+
+    /// Error for when a program panics during execution.
+    pub fn execution(message: impl ::core::fmt::Display) -> proto::Error {
+        use lutra_bin::string::ToString;
+        proto::Error {
+            display: message.to_string(),
+            code: Some(crate::error_codes::EXECUTION_ERROR.to_string()),
         }
     }
 

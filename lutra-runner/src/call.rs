@@ -1,6 +1,6 @@
 //! Runner for the `repr:call` program representation.
 
-use crate::{RunSync, proto};
+use crate::{ExternalModule, RunSync, proto};
 use lutra_bin::{boxed::Box, collections::BTreeMap, rr, string::String, vec::Vec};
 
 /// Implementation of a function that can be called by [CallRunner].
@@ -39,6 +39,22 @@ impl CallRunner {
         func: impl FnMut(&[u8]) -> Result<Vec<u8>, proto::Error> + Send + 'static,
     ) -> Self {
         self.functions.insert(id.into(), Box::new(func));
+        self
+    }
+
+    /// Register all functions of a module, under ids derived from
+    /// [ExternalModule::path].
+    pub fn with_module(mut self, module: impl ExternalModule) -> Self {
+        let prefix = String::from(module.path());
+        for func in module.into_functions() {
+            let id = if prefix.is_empty() {
+                func.name.clone()
+            } else {
+                format!("{prefix}::{}", func.name)
+            };
+            self.functions
+                .insert(id, Box::new(move |input| func.call_tuple(input)));
+        }
         self
     }
 }

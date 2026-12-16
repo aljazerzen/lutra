@@ -1,0 +1,7 @@
+submodule
+
+@!std::external_root
+
+module code {
+  external func star_count(repo: Text): Int64
+}

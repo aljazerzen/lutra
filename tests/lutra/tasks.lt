@@ -1,0 +1,11 @@
+submodule
+
+type Issue: {id: Int64, title: Text, labels: [Text]}
+
+type CommentResult: enum {Created, Missing}
+
+external func issues_list(min_id: Int64, label: Text): [Issue]
+
+external func comment_create(issue: Int64, body: Text): CommentResult
+
+external func issue_count(): Int64

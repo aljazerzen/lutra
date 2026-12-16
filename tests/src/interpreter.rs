@@ -12,9 +12,13 @@ fn _test_interpret(program: &str) -> String {
     let program = lc::_test_layout(program);
     let bytecode = lc::bytecode_program(program.clone());
 
-    let output =
-        lutra_interpreter::evaluate(&bytecode, vec![], lutra_interpreter::BUILTIN_MODULES, None)
-            .unwrap();
+    let output = lutra_interpreter::evaluate(
+        &bytecode,
+        vec![],
+        &lutra_interpreter::Modules::builtin(),
+        None,
+    )
+    .unwrap();
 
     lutra_bin::print_source(&output, program.get_output_ty(), &program.defs).unwrap()
 }
@@ -24,8 +28,13 @@ fn _test_err(program: &str) -> EvalError {
     let program = lutra_ir::_test_parse(program);
     let bytecode = lc::bytecode_program(program.clone());
 
-    lutra_interpreter::evaluate(&bytecode, vec![], lutra_interpreter::BUILTIN_MODULES, None)
-        .unwrap_err()
+    lutra_interpreter::evaluate(
+        &bytecode,
+        vec![],
+        &lutra_interpreter::Modules::builtin(),
+        None,
+    )
+    .unwrap_err()
 }
 
 #[test]

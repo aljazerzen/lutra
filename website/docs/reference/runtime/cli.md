@@ -191,7 +191,7 @@ project schema module when possible.
 The schema module is the module annotated with `@std::schema`. The command
 also marks it with `@std::external_root`, so external functions inside are
 identified relative to the schema module. For example, the runner sees
-`linear::issues_list` instead of `cap::linear::issues_list`, regardless of
+`tasks::issues_list` instead of `cap::tasks::issues_list`, regardless of
 the name or location of the schema module.
 
 ```lt
@@ -199,7 +199,7 @@ the name or location of the schema module.
 module cap {
   @!std::external_root
 
-  module linear {
+  module tasks {
     external func issues_list(): [Issue]
   }
 }
