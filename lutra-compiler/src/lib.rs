@@ -18,7 +18,7 @@ pub mod pr;
 pub mod printer;
 
 pub use bytecoding::compile_program as bytecode_program;
-pub use check::{CheckParams, check, check_overlay, std_source};
+pub use check::{CheckParams, check, check_overlay, check_std, std_source};
 pub use codespan::Span;
 pub use discover::{DiscoverParams, discover};
 pub use error::{Additional, DiagnosticMessage, Error};

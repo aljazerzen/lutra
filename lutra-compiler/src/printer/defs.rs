@@ -151,7 +151,7 @@ impl PrintSource for (&pr::ModuleDef, Option<crate::Span>) {
 /// Try to print an annotation as a doc comment.
 /// Returns `true` if the annotation was printed.
 fn try_print_doc_anno(ann: &pr::Anno, p: &mut Printer, prefix: &str) -> bool {
-    let Some(content) = ann.as_std_doc() else {
+    let Some(content) = as_doc_comment(ann) else {
         return false;
     };
     p.inject_trivia_leading(ann.expr.span.map(|s| s.start));
@@ -164,6 +164,21 @@ fn try_print_doc_anno(ann: &pr::Anno, p: &mut Printer, prefix: &str) -> bool {
         while p.take_trivia_new_line(span.end()).is_some() {}
     }
     true
+}
+
+/// Matches the `@std::doc("...")` annotation that the parser produces for doc comments.
+///
+/// Printer works on unresolved AST, so this matches by name instead of by target.
+fn as_doc_comment(ann: &pr::Anno) -> Option<&str> {
+    let call = ann.expr.kind.as_call()?;
+    let name = call.subject.kind.as_ident()?;
+    if name.as_steps() != ["std", "doc"] {
+        return None;
+    }
+    let [arg] = call.args.as_slice() else {
+        return None;
+    };
+    Some(arg.expr.kind.as_literal()?.as_text()?)
 }
 
 fn print_or_skip<T: PrintSource>(t: &T, p: &mut Printer) {

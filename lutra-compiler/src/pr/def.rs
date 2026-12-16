@@ -375,11 +375,10 @@ impl<'a> Iterator for DefsRecursive<'a> {
     }
 }
 
+/// Checks if expr refers to the def with the given fully-qualified path.
+/// Expr must be resolved.
 fn is_named_fq(expr: &Expr, fq: &[&str]) -> bool {
-    if let Some(Ref::Global(target)) = &expr.target {
-        return target.as_steps() == fq;
-    }
-    expr.kind.as_ident().is_some_and(|i| i.as_steps() == fq)
+    matches!(&expr.target, Some(Ref::Global(target)) if target.as_steps() == fq)
 }
 
 impl Def {

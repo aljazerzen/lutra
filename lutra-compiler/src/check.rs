@@ -18,6 +18,11 @@ use crate::{Span, error};
 pub struct CheckParams {
     #[cfg_attr(feature = "clap", arg(skip))]
     pub dependencies: Vec<Dependency>,
+
+    /// The project being checked is the standard library.
+    /// Use [check_std] to check it from outside of this crate.
+    #[cfg_attr(feature = "clap", arg(skip))]
+    pub(crate) is_std: bool,
 }
 
 pub fn check(
@@ -31,8 +36,7 @@ pub fn check(
     let root_mod = parse(&source)?.map_err(|e| Error::from_diagnostics(e, &source))?;
 
     // resolve
-    let metadata = root_mod.get_anno_at(&pr::Path::empty(), pr::Anno::as_std_metadata);
-    let is_std = metadata.is_some_and(|m| m == NS_STD);
+    let is_std = params.is_std;
     let mut dependencies = params.dependencies;
     if !is_std {
         dependencies.push(Dependency {
@@ -166,6 +170,18 @@ fn os_path_to_mod_path(path: &Path) -> Result<Vec<String>, error::Error> {
         .try_collect()
 }
 
+/// Checks the standard library.
+///
+/// Unlike [check], this does not inject `std` as a dependency, but resolves
+/// the project as the standard library itself.
+pub fn check_std() -> Result<project::Project, error::Error> {
+    let params = CheckParams {
+        is_std: true,
+        ..CheckParams::default()
+    };
+    check(std_source(), params)
+}
+
 pub fn std_source() -> SourceTree {
     SourceTree::single(
         std::path::PathBuf::new(),
@@ -181,7 +197,7 @@ fn std_project() -> Result<Arc<crate::Project>, error::Error> {
         return Ok(Arc::clone(cached));
     }
 
-    let project = Arc::new(check(std_source(), CheckParams::new())?);
+    let project = Arc::new(check_std()?);
     let _ = STD_PROJECT.set(project);
     Ok(Arc::clone(STD_PROJECT.get().unwrap()))
 }
